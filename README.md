@@ -209,16 +209,3 @@ The platform enables users to:
 
 ---
 
-# Achievement
-
-🏆 **Winner – 1st Place, Project Based Learning (PBL) Competition**
-
-Tock-IT was recognized for addressing a real-world problem in the real estate sector through innovative use of blockchain technology and secure decentralized architecture.
-
----
-
-# Contributors
-
-Developed as part of the **Tock-IT Project Based Learning initiative**.
-
-Special thanks to all teammates and mentors whose support and contributions made this project possible.
