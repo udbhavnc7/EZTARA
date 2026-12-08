@@ -1,237 +1,63 @@
-import { useParams, useNavigate, Link } from 'react-router-dom'
-import { useState, useEffect,useRef } from 'react'
+import { useParams, useNavigate, Link, Navigate } from 'react-router-dom'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import {
-  Lock, CheckCircle, ArrowRight, Zap, Shield, AlertCircle,
-  Clock, Building2, ArrowLeft, ExternalLink, RefreshCw
+  Lock, CheckCircle, Zap, Shield, Clock, Building2,
+  ArrowLeft, ExternalLink, RefreshCw, XCircle
 } from 'lucide-react'
 import algosdk from 'algosdk'
-import { Buffer } from 'buffer'
 import { useWallet } from '../context/WalletContext'
-import { ESCROW_RECORDS, PROPERTIES, formatPrice } from '../data/mockData'
+import {
+  apiFetch, decodeBase64ToUint8Array, explorer,
+  formatPrice, uint8ArrayToBase64
+} from '../utils/api'
 import './Escrow.css'
 
 const ESCROW_STAGES = [
-  { id: 'initiated',     label: 'Escrow Initiated',    icon: Shield,       desc: 'Buyer request accepted. Escrow contract deployed on Algorand.' },
-  { id: 'token_locked',  label: 'Token Locked',         icon: Lock,         desc: 'Seller transferred property token to escrow wallet. Token is locked.' },
-  { id: 'payment_locked',label: 'Payment Locked',       icon: Zap,          desc: 'Buyer transferred full payment to escrow wallet. Funds are locked.' },
-  { id: 'settled',       label: 'Atomic Swap & Fiat',   icon: CheckCircle,  desc: 'Atomic swap executed. Buyer needs to upload Fiat UTR for seller to verify.' },
-  { id: 'completely_settled', label: 'Fully Settled',   icon: CheckCircle,  desc: 'Seller verified UTR. Token completely unfreezed.' }
+  { id: 'pending', label: 'Escrow Initiated', icon: Shield, desc: 'Buyer request accepted. PyTeal LogicSig contract deployed & opted-in on Algorand.' },
+  { id: 'token_locked', label: 'Token Locked', icon: Lock, desc: 'Seller transfers the property ASA into the non-custodial escrow contract.' },
+  { id: 'payment_locked', label: 'Payment Locked', icon: Zap, desc: 'Buyer opts-in to the ASA and locks ALGO consideration into the escrow contract.' },
+  { id: 'settled', label: 'Atomic Swap & Fiat UTR', icon: CheckCircle, desc: 'Atomic swap executed! Buyer uploads off-chain UTR reference for seller verification.' },
+  { id: 'completely_settled', label: 'Fully Settled', icon: CheckCircle, desc: 'Seller verified off-chain payment. Buyer ASA is unfrozen with full transfer rights.' },
 ]
-
-const STAGE_INDEX = { initiated: 0, token_locked: 1, payment_locked: 2, settled: 3, completely_settled: 4 }
 
 export default function Escrow() {
   const { id } = useParams()
-  const { wallet, isConnected, peraWallet } = useWallet()
+  const { wallet, isConnected, peraWallet, refreshWallet } = useWallet()
   const navigate = useNavigate()
+
   const [escrow, setEscrow] = useState(null)
-  const [property, setProperty] = useState(null)
   const [loading, setLoading] = useState(true)
-  const [actionDone, setActionDone] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [statusBanner, setStatusBanner] = useState('')
   const [utrNumber, setUtrNumber] = useState('')
   const actionRunning = useRef(false)
 
-  useEffect(() => {
-    if (!id) return;
-    fetch(`http://127.0.0.1:1000/api/escrow/detail/${id}`)
-      .then(res => res.json())
-      .then(data => {
-        if (data.success) {
-          setEscrow(data.data)
-          setProperty(data.data.property)
-        }
-      })
-      .catch(console.error)
-      .finally(() => setLoading(false))
-  }, [id, actionDone])
-
-  if (!isConnected) { navigate('/'); return null }
-  if (loading && !escrow) return <div className="container" style={{ padding: '80px 24px', textAlign: 'center' }}><div className="spinner mt-40" /></div>
-
-  const isBuyer  = wallet?.address === escrow?.buyer_wallet
-  const isSeller = wallet?.address === escrow?.seller_wallet
-  const currentStage = STAGE_INDEX[escrow?.status] ?? 0
-  const isFinalStage = escrow?.status === 'completely_settled'
-
-  const action = async (type) => {
-    if (actionRunning.current) return;
-    actionRunning.current = true;
+  const fetchEscrow = useCallback(async () => {
+    if (!id) return
     setLoading(true)
     try {
-      if (type === 'token') {
-        const res = await fetch(`http://127.0.0.1:1000/api/escrow/build-lock-token-tx/${id}`)
-        const d = await res.json()
-        if(!d.success) throw new Error(d.error)
-
-        // Decode msgpack base64 payload
-        const binaryString = window.atob(d.data)
-        const txnBytes = new Uint8Array(binaryString.length)
-        for (let i = 0; i < binaryString.length; i++) {
-          txnBytes[i] = binaryString.charCodeAt(i)
-        }
-        const txn = algosdk.decodeUnsignedTransaction(txnBytes)
-
-        // Local wallet Signature
-        const signedTxnGroup = await peraWallet.signTransaction([
-          [{ txn: txn, signers: [wallet.address] }]
-        ])
-        
-        // Handle both Uint8Array and array return types
-        let signedBytes
-        if (Array.isArray(signedTxnGroup)) {
-          signedBytes = signedTxnGroup[0]
-        } else {
-          signedBytes = signedTxnGroup
-        }
-        
-        // Construct Signed Base64 Payload
-        let binaryResult = ''
-        for (let i = 0; i < signedBytes.byteLength; i++) {
-          binaryResult += String.fromCharCode(signedBytes[i])
-        }
-        const signedB64 = window.btoa(binaryResult)
-
-        // Ship it!
-        const submitRes = await fetch(`http://127.0.0.1:1000/api/escrow/submit-signed-lock`, {
-          method: 'POST',
-          headers: {'Content-Type': 'application/json'},
-          body: JSON.stringify({
-            escrow_id: id,
-            signed_b64: signedB64,
-            lock_type: type
-          })
-        })
-        const submitData = await submitRes.json()
-        if(submitData.success) {
-          setActionDone(type)
-        } else {
-          throw new Error(submitData.error)
-        }
-      } else {
-        // Payment happens via the Buyer's Pera Wallet
-        // 1. Fetch the raw, unsigned transaction from the backend
-        const res = await fetch(`http://127.0.0.1:1000/api/escrow/build-lock-payment-tx/${id}`)
-        const d = await res.json()
-        if(!d.success) throw new Error(d.error)
-
-        // 2. Decode the backend's msgpack Base64 array into algosdk Txns
-        // We now receive an array containing [OptInTxn, PaymentTxn] grouped
-        const txnArray = d.data.map(b64Str => {
-          const binaryString = window.atob(b64Str)
-          const txnBytes = new Uint8Array(binaryString.length)
-          for (let i = 0; i < binaryString.length; i++) {
-            txnBytes[i] = binaryString.charCodeAt(i)
-          }
-          return algosdk.decodeUnsignedTransaction(txnBytes)
-        })
-
-        // 3. Prompt Pera Wallet to sign BOTH locally exactly for this correct user
-        // They must be provided within the same outer array to signify they are a group!
-        const signParam = txnArray.map(txn => ({ txn: txn, signers: [wallet.address] }))
-        const signedTxnGroup = await peraWallet.signTransaction([ signParam ])
-        
-        // 4. Submit cryptographically signed msgpacks to backend
-        // Combine the Uint8Arrays from each signature so Algorand can unwrap the group
-        let totalLength = 0;
-        signedTxnGroup.forEach(arr => totalLength += arr.byteLength);
-        
-        const combinedBytes = new Uint8Array(totalLength);
-        let offset = 0;
-        signedTxnGroup.forEach(arr => {
-          combinedBytes.set(arr, offset);
-          offset += arr.byteLength;
-        });
-
-        let binaryResult = ''
-        for (let i = 0; i < combinedBytes.byteLength; i++) {
-          binaryResult += String.fromCharCode(combinedBytes[i])
-        }
-        const signedB64 = window.btoa(binaryResult)
-        
-        const submitRes = await fetch(`http://127.0.0.1:1000/api/escrow/submit-signed-lock`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ escrow_id: id, signed_b64: signedB64, lock_type: type })
-        })
-        
-        const submitData = await submitRes.json()
-        if(submitData.success) {
-          setActionDone(type)
-        } else {
-          throw new Error(submitData.error)
-        }
+      const { ok, data } = await apiFetch(`/api/escrow/detail/${id}`)
+      if (ok && data.success) {
+        setEscrow(data.data)
       }
-    } catch(e) {
-      console.error(e)
-      if (e?.data?.type === 'CONNECT_MODAL_CLOSED' || e?.message?.includes('Another transaction in progress')) {
-        alert("Wallet signature error. If Pera Wallet is stuck with 'Another transaction in progress', disconnect your Pera session and try reloading!")
-      } else {
-        alert("Error processing lock: " + (e.message || e))
-      }
+    } catch (err) {
+      console.error(err)
     } finally {
       setLoading(false)
-      actionRunning.current = false
     }
-  }
+  }, [id])
 
-  const uploadUtr = async () => {
-    if (!utrNumber) return alert('Please enter UTR number');
-    setLoading(true);
-    try {
-      const res = await fetch(`http://127.0.0.1:1000/api/escrow/upload-utr`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ escrow_id: id, utr_number: utrNumber })
-      });
-      const data = await res.json();
-      if (data.success) {
-        setActionDone('utr');
-      } else throw new Error(data.error);
-    } catch (e) {
-      alert("Error: " + e.message);
-    } finally { setLoading(false); }
-  }
+  useEffect(() => {
+    fetchEscrow()
+  }, [fetchEscrow])
 
-  const approveUtr = async () => {
-    setLoading(true);
-    try {
-      const res = await fetch(`http://127.0.0.1:1000/api/escrow/settle-offchain`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ escrow_id: id })
-      });
-      const data = await res.json();
-      if (data.success) {
-        setActionDone('approve');
-      } else throw new Error(data.error);
-    } catch (e) {
-      alert("Error: " + e.message);
-    } finally { setLoading(false); }
-  }
-
-  const handleExpireEscrow = async () => {
-    if (!window.confirm("Has the buyer failed to provide valid payment? This will forcefully revert the frozen Token back to your wallet using Clawback.")) return;
-    setLoading(true);
-    try {
-      const res = await fetch('http://127.0.0.1:1000/api/escrow/expire', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ escrow_id: id })
-      });
-      const d = await res.json();
-      if (d.success) {
-        alert("Escrow expired due to default. Your Token has been safely clawed back and unfreezed!");
-        setActionDone('expire'); // trigger refresh
-        navigate('/activity?tab=escrow');
-      } else {
-        alert("Expiration failed: " + d.error);
-      }
-    } catch (e) {
-      console.error(e);
-      alert("Network error");
-    } finally {
-      setLoading(false);
-    }
+  if (!isConnected) return <Navigate to="/" replace />
+  if (loading && !escrow) {
+    return (
+      <div className="container" style={{ padding: '80px 24px', textAlign: 'center' }}>
+        <div className="spinner spinner-lg" style={{ margin: '0 auto' }} />
+      </div>
+    )
   }
 
   if (!escrow) {
@@ -241,6 +67,173 @@ export default function Escrow() {
         <Link to="/activity" className="btn btn-primary" style={{ marginTop: 16 }}>Go to Activity</Link>
       </div>
     )
+  }
+
+  const isBuyer = wallet?.address === escrow.buyer_wallet
+  const isSeller = wallet?.address === escrow.seller_wallet
+  const tokenId = escrow.token_id ?? escrow.asset_id
+  const isCancelled = escrow.status === 'cancelled'
+  const isSwapped = escrow.status === 'settled' || escrow.status === 'completely_settled'
+  const isFinalStage = escrow.status === 'completely_settled'
+  const isExpired = escrow.expires_at ? new Date() > new Date(escrow.expires_at) : false
+
+  const isStageDone = (sid) => {
+    if (sid === 'pending') return true
+    if (sid === 'token_locked') return Boolean(escrow.token_locked) || isSwapped
+    if (sid === 'payment_locked') return Boolean(escrow.payment_locked) || isSwapped
+    if (sid === 'settled') return isSwapped
+    if (sid === 'completely_settled') return isFinalStage
+    return false
+  }
+
+  const isStageActive = (sid) => {
+    if (isCancelled || isFinalStage) return false
+    if (sid === 'token_locked') return !escrow.token_locked && !isSwapped
+    if (sid === 'payment_locked') return !escrow.payment_locked && !isSwapped
+    if (sid === 'settled') return escrow.status === 'settled'
+    return false
+  }
+
+  const handleLockAction = async (type) => {
+    if (actionRunning.current) return
+    actionRunning.current = true
+    setBusy(true)
+    setStatusBanner('')
+    try {
+      if (type === 'token') {
+        const { ok, data } = await apiFetch(`/api/escrow/build-lock-token-tx/${id}`)
+        if (!ok || !data.success) throw new Error(data.error)
+
+        const txn = algosdk.decodeUnsignedTransaction(decodeBase64ToUint8Array(data.data))
+        const signedTxnGroup = await peraWallet.signTransaction([[{ txn, signers: [wallet.address] }]])
+        const signedBytes = Array.isArray(signedTxnGroup) ? signedTxnGroup[0] : signedTxnGroup
+        const signedB64 = uint8ArrayToBase64(signedBytes)
+
+        const { ok: subOk, data: subData } = await apiFetch('/api/escrow/submit-signed-lock', {
+          method: 'POST',
+          body: JSON.stringify({ escrow_id: id, signed_b64: signedB64, lock_type: 'token' }),
+        })
+        if (!subOk || !subData.success) throw new Error(subData.error)
+        setStatusBanner(
+          subData.data?.settled
+            ? 'Token locked & atomic swap executed on Algorand!'
+            : 'Property token locked in escrow!'
+        )
+      } else {
+        const { ok, data } = await apiFetch(`/api/escrow/build-lock-payment-tx/${id}`)
+        if (!ok || !data.success) throw new Error(data.error)
+
+        const txnArray = data.data.map((b64Str) =>
+          algosdk.decodeUnsignedTransaction(decodeBase64ToUint8Array(b64Str))
+        )
+        const signParam = txnArray.map((txn) => ({ txn, signers: [wallet.address] }))
+        const signedTxnGroup = await peraWallet.signTransaction([signParam])
+
+        let totalLength = 0
+        signedTxnGroup.forEach((arr) => { totalLength += arr.byteLength })
+        const combinedBytes = new Uint8Array(totalLength)
+        let offset = 0
+        signedTxnGroup.forEach((arr) => {
+          combinedBytes.set(arr, offset)
+          offset += arr.byteLength
+        })
+        const signedB64 = uint8ArrayToBase64(combinedBytes)
+
+        const { ok: subOk, data: subData } = await apiFetch('/api/escrow/submit-signed-lock', {
+          method: 'POST',
+          body: JSON.stringify({ escrow_id: id, signed_b64: signedB64, lock_type: 'payment' }),
+        })
+        if (!subOk || !subData.success) throw new Error(subData.error)
+        setStatusBanner(
+          subData.data?.settled
+            ? 'Payment locked & atomic swap executed on Algorand!'
+            : 'ALGO payment locked in escrow!'
+        )
+      }
+      await fetchEscrow()
+      await refreshWallet()
+    } catch (e) {
+      if (e?.data?.type === 'CONNECT_MODAL_CLOSED' || e?.message?.includes('Another transaction in progress')) {
+        alert("Wallet signature error. If Pera Wallet is stuck with 'Another transaction in progress', reconnect Pera and retry.")
+      } else {
+        alert('Error processing lock: ' + (e.message || e))
+      }
+    } finally {
+      setBusy(false)
+      actionRunning.current = false
+    }
+  }
+
+  const uploadUtr = async () => {
+    if (!utrNumber.trim()) return alert('Please enter UTR number')
+    setBusy(true)
+    try {
+      const { ok, data } = await apiFetch('/api/escrow/upload-utr', {
+        method: 'POST',
+        body: JSON.stringify({ escrow_id: id, utr_number: utrNumber.trim(), caller_wallet: wallet.address }),
+      })
+      if (!ok || !data.success) throw new Error(data.error)
+      setStatusBanner('UTR uploaded! Waiting for seller confirmation.')
+      await fetchEscrow()
+    } catch (e) {
+      alert('Error: ' + e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const approveUtr = async () => {
+    setBusy(true)
+    try {
+      const { ok, data } = await apiFetch('/api/escrow/settle-offchain', {
+        method: 'POST',
+        body: JSON.stringify({ escrow_id: id, caller_wallet: wallet.address }),
+      })
+      if (!ok || !data.success) throw new Error(data.error)
+      setStatusBanner('UTR verified! Property token unfrozen in buyer wallet.')
+      await fetchEscrow()
+      await refreshWallet()
+    } catch (e) {
+      alert('Error: ' + e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleExpireEscrow = async () => {
+    if (!window.confirm('Buyer defaulted past expiry? This claws back the frozen ASA to your wallet.')) return
+    setBusy(true)
+    try {
+      const { ok, data } = await apiFetch('/api/escrow/expire', {
+        method: 'POST',
+        body: JSON.stringify({ escrow_id: id, caller_wallet: wallet.address }),
+      })
+      if (!ok || !data.success) throw new Error(data.error)
+      alert('Escrow expired due to default. Your ASA has been clawed back and unfrozen!')
+      await fetchEscrow()
+      await refreshWallet()
+    } catch (e) {
+      alert('Expiration failed: ' + e.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleCancelEscrow = async () => {
+    if (!window.confirm('Cancel this pending escrow and relist the property?')) return
+    setBusy(true)
+    try {
+      const { ok, data } = await apiFetch('/api/escrow/cancel', {
+        method: 'POST',
+        body: JSON.stringify({ escrow_id: id, caller_wallet: wallet.address }),
+      })
+      if (!ok || !data.success) throw new Error(data.error)
+      navigate('/activity?tab=escrow')
+    } catch (e) {
+      alert('Cancellation failed: ' + e.message)
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
@@ -255,25 +248,54 @@ export default function Escrow() {
         <div className="escrow-page-header animate-fade">
           <div>
             <h1>Escrow Tracker</h1>
-            <p>Atomic escrow contract on Algorand</p>
+            <p>Non-custodial PyTeal atomic escrow contract on Algorand TestNet</p>
           </div>
-          <div className="escrow-id-chip">
+          <a
+            href={explorer.address(escrow.escrow_address)}
+            target="_blank"
+            rel="noreferrer"
+            className="escrow-id-chip"
+            title="Inspect contract address on Algorand TestNet Explorer"
+          >
             <Zap size={13} />
             {escrow.escrow_address}
-            <button className="btn btn-ghost btn-sm"><ExternalLink size={12} /></button>
-          </div>
+            <ExternalLink size={12} />
+          </a>
         </div>
 
+        {statusBanner && (
+          <div className="alert alert-success mb-24">
+            <CheckCircle size={16} /> {statusBanner}
+          </div>
+        )}
+
+        {isCancelled && (
+          <div className="alert alert-error mb-24">
+            <XCircle size={16} /> This escrow was cancelled / clawed back. Property listing has been reverted to the seller.
+          </div>
+        )}
+
         <div className="escrow-layout">
-          {/* Timeline */}
           <div className="escrow-main">
             <div className="escrow-timeline card animate-fade">
               <div className="card-body">
-                <h3>Transaction Lifecycle</h3>
+                <div className="flex justify-between items-center mb-16">
+                  <h3 style={{ margin: 0 }}>Transaction Lifecycle</h3>
+                  {escrow.status === 'pending' && !escrow.token_locked && !escrow.payment_locked && (isBuyer || isSeller) && (
+                    <button
+                      className="btn btn-danger btn-sm"
+                      onClick={handleCancelEscrow}
+                      disabled={busy}
+                    >
+                      Cancel Escrow
+                    </button>
+                  )}
+                </div>
+
                 <div className="et-stages">
                   {ESCROW_STAGES.map(({ id: sid, label, icon: Icon, desc }, i) => {
-                    const done   = isFinalStage ? i <= currentStage : i < currentStage
-                    const active = isFinalStage ? false : i === currentStage
+                    const done = !isCancelled && isStageDone(sid)
+                    const active = !done && isStageActive(sid)
                     return (
                       <div key={sid} className={`et-stage ${done ? 'done' : ''} ${active ? 'active' : ''}`}>
                         <div className="et-stage-left">
@@ -288,77 +310,94 @@ export default function Escrow() {
                           <div className="et-stage-header">
                             <span className="et-stage-label">{label}</span>
                             {done && <span className="badge badge-success">Complete</span>}
-                            {active && <span className="badge badge-warning" style={{ animation: 'pulse 1.5s infinite' }}>In Progress</span>}
+                            {active && <span className="badge badge-warning">Action Ready</span>}
                           </div>
                           <p className="et-stage-desc">{desc}</p>
 
-                          {/* Action buttons */}
                           {active && (
                             <div className="et-actions">
-                              {/* Stage 0 (Initiated): Lock Token needed */}
-                              {sid === 'initiated' && !actionDone && (
+                              {sid === 'token_locked' && (
                                 <button
                                   className={`btn btn-sm ${isSeller ? 'btn-primary' : 'btn-outline'}`}
-                                  onClick={() => action('token')}
-                                  disabled={loading || !isSeller}
+                                  onClick={() => handleLockAction('token')}
+                                  disabled={busy || !isSeller}
                                   id="btn-lock-token"
                                 >
-                                  {loading ? <><div className="spinner" style={{ width: 14, height: 14 }} /> Locking…</>
-                                    : !isSeller ? <><Lock size={13} /> Waiting for Seller...</> 
-                                    : <><Lock size={13} /> Lock Property Token</>}
+                                  {busy ? <><div className="spinner" style={{ width: 14, height: 14 }} /> Locking…</>
+                                    : !isSeller ? <><Lock size={13} /> Waiting for Seller to Lock ASA…</>
+                                    : <><Lock size={13} /> Lock Property Token (ASA #{tokenId})</>}
                                 </button>
                               )}
 
-                              {/* Stage 1 (Token Locked): Lock Payment needed */}
-                              {sid === 'token_locked' && !actionDone && (
+                              {sid === 'payment_locked' && (
                                 <button
                                   className={`btn btn-sm ${isBuyer ? 'btn-primary' : 'btn-outline'}`}
-                                  onClick={() => action('payment')}
-                                  disabled={loading || !isBuyer}
+                                  onClick={() => handleLockAction('payment')}
+                                  disabled={busy || !isBuyer}
                                   id="btn-lock-payment"
                                 >
-                                  {loading ? <><div className="spinner" style={{ width: 14, height: 14 }} /> Processing…</>
-                                    : !isBuyer ? <><Zap size={13} /> Waiting for Buyer...</>
-                                    : <><Zap size={13} /> Lock Payment</>}
+                                  {busy ? <><div className="spinner" style={{ width: 14, height: 14 }} /> Processing…</>
+                                    : !isBuyer ? <><Zap size={13} /> Waiting for Buyer Payment…</>
+                                    : <><Zap size={13} /> Lock Payment ({formatPrice(escrow.amount)})</>}
                                 </button>
                               )}
 
-                              {/* Stage 3 (Settled): Wait for Fiat UTR / Approve UTR */}
-                              {sid === 'settled' && !isFinalStage && (
+                              {sid === 'settled' && (
                                 <div style={{ marginTop: 12 }}>
                                   {isBuyer && !escrow.utr_number && (
                                     <div className="flex gap-8">
-                                      <input type="text" className="form-input" placeholder="Enter UTR Number" value={utrNumber} onChange={e => setUtrNumber(e.target.value)} />
-                                      <button className="btn btn-primary" onClick={uploadUtr} disabled={loading}>Submit UTR</button>
+                                      <input
+                                        type="text"
+                                        className="form-input"
+                                        placeholder="Enter Bank UTR Reference Number"
+                                        value={utrNumber}
+                                        onChange={(e) => setUtrNumber(e.target.value)}
+                                      />
+                                      <button className="btn btn-primary" onClick={uploadUtr} disabled={busy}>
+                                        Submit UTR
+                                      </button>
                                     </div>
                                   )}
                                   {isSeller && !escrow.utr_number && (
-                                    <div className="flex gap-8 items-center">
-                                      <p className="text-gray text-sm">Expired At: {new Date(escrow.expires_at).toLocaleString()}. Waiting for buyer...</p>
-                                      {new Date() > new Date(escrow.expires_at) && (
-                                        <button className="btn btn-outline btn-sm" style={{ borderColor: 'var(--danger)', color: 'var(--danger)' }} onClick={handleExpireEscrow} disabled={loading}>Clawback Asset</button>
+                                    <div className="flex gap-8 items-center" style={{ flexWrap: 'wrap' }}>
+                                      <p className="text-gray text-sm">
+                                        {escrow.expires_at
+                                          ? `Deadline: ${new Date(escrow.expires_at).toLocaleString()}. Waiting for buyer UTR…`
+                                          : 'Waiting for buyer UTR…'}
+                                      </p>
+                                      {isExpired && (
+                                        <button
+                                          className="btn btn-danger btn-sm"
+                                          onClick={handleExpireEscrow}
+                                          disabled={busy}
+                                        >
+                                          Clawback Asset
+                                        </button>
                                       )}
                                     </div>
                                   )}
                                   {escrow.utr_number && isBuyer && (
-                                    <p className="text-success text-sm font-bold">UTR Submitted: {escrow.utr_number}. Waiting for seller approval...</p>
+                                    <p className="text-success text-sm font-bold">
+                                      UTR Submitted: {escrow.utr_number}. Waiting for seller approval…
+                                    </p>
                                   )}
                                   {escrow.utr_number && isSeller && (
-                                    <div className="flex gap-8 items-center">
+                                    <div className="flex gap-8 items-center" style={{ flexWrap: 'wrap' }}>
                                       <span className="font-bold">UTR: {escrow.utr_number}</span>
-                                      <button className="btn btn-success btn-sm" onClick={approveUtr} disabled={loading}>Approve Payment</button>
-                                      {new Date() > new Date(escrow.expires_at) && (
-                                        <button className="btn btn-outline btn-sm" style={{ borderColor: 'var(--danger)', color: 'var(--danger)' }} onClick={handleExpireEscrow} disabled={loading}>Clawback Asset</button>
+                                      <button className="btn btn-primary btn-sm" onClick={approveUtr} disabled={busy}>
+                                        Approve Payment &amp; Release Token
+                                      </button>
+                                      {isExpired && (
+                                        <button
+                                          className="btn btn-danger btn-sm"
+                                          onClick={handleExpireEscrow}
+                                          disabled={busy}
+                                        >
+                                          Clawback Asset
+                                        </button>
                                       )}
                                     </div>
                                   )}
-                                </div>
-                              )}
-
-                              {actionDone && sid !== 'settled' && (
-                                <div className="alert alert-success" style={{ marginTop: 0 }}>
-                                  <CheckCircle size={14} />
-                                  Action signed and submitted!
                                 </div>
                               )}
                             </div>
@@ -371,49 +410,87 @@ export default function Escrow() {
               </div>
             </div>
 
-            {/* Blockchain log */}
             <div className="escrow-log card animate-fade" style={{ marginTop: 20 }}>
               <div className="card-body">
                 <div className="flex items-center justify-between" style={{ marginBottom: 14 }}>
                   <h3>Blockchain Log</h3>
-                  <button className="btn btn-ghost btn-sm"><RefreshCw size={13} /> Refresh</button>
+                  <button className="btn btn-ghost btn-sm" onClick={fetchEscrow} disabled={loading}>
+                    <RefreshCw size={13} /> Refresh
+                  </button>
                 </div>
                 <div className="log-entries">
-                  <LogEntry time={new Date(escrow.created_at).toLocaleString()} txn="N/A" event="Escrow contract deployed" type="info" />
-                  {escrow.token_locked && <LogEntry time={new Date(escrow.updated_at).toLocaleString()} txn="Algorand" event={`Property token (ASA ${escrow.asset_id}) locked in escrow`} type="success" />}
-                  {escrow.payment_locked && <LogEntry time={new Date(escrow.updated_at).toLocaleString()} txn="Algorand" event={`Payment of ${escrow.amount} ALGO locked by buyer`} type="success" />}
-                  {!escrow.token_locked && <LogEntry time="Pending" txn="Pending" event="Waiting for seller to lock token..." type="pending" />}
-                  {!escrow.payment_locked && escrow.token_locked && <LogEntry time="Pending" txn="Pending" event="Waiting for buyer payment..." type="pending" />}
-                  {(escrow.status === 'settled' || isFinalStage) && <LogEntry time={isFinalStage ? escrow.updated_at : "Pending"} txn="Algorand" event="Atomic swap settled and funds distributed" type="success" />}
-                  {escrow.utr_number && <LogEntry time={escrow.utr_uploaded_at} txn="Offchain" event={`UTR ${escrow.utr_number} Uploaded`} type="success" />}
-                  {isFinalStage && <LogEntry time={escrow.updated_at} txn="Algorand" event="Property unfreezed successfully" type="success" />}
+                  <LogEntry
+                    time={new Date(escrow.created_at).toLocaleString()}
+                    txn="Contract Deployed"
+                    event="PyTeal LogicSig escrow funded & opted into ASA"
+                    type="info"
+                  />
+                  {escrow.token_locked ? (
+                    <LogEntry
+                      time={new Date(escrow.updated_at).toLocaleString()}
+                      txn={escrow.lock_token_txid || 'Algorand'}
+                      event={`Property token (ASA #${tokenId}) locked in escrow`}
+                      type="success"
+                    />
+                  ) : !isCancelled && (
+                    <LogEntry time="Pending" txn="Pending" event="Waiting for seller to lock token…" type="pending" />
+                  )}
+                  {escrow.payment_locked ? (
+                    <LogEntry
+                      time={new Date(escrow.updated_at).toLocaleString()}
+                      txn={escrow.lock_payment_txid || 'Algorand'}
+                      event={`Payment of ${formatPrice(escrow.amount)} locked by buyer`}
+                      type="success"
+                    />
+                  ) : !isCancelled && (
+                    <LogEntry time="Pending" txn="Pending" event="Waiting for buyer ALGO payment…" type="pending" />
+                  )}
+                  {isSwapped && (
+                    <LogEntry
+                      time={new Date(escrow.updated_at).toLocaleString()}
+                      txn={escrow.settle_txid || 'Algorand'}
+                      event="Atomic swap settled: ASA transferred to buyer & ALGO sent to seller"
+                      type="success"
+                    />
+                  )}
+                  {escrow.utr_number && (
+                    <LogEntry
+                      time={escrow.utr_uploaded_at ? new Date(escrow.utr_uploaded_at).toLocaleString() : 'Uploaded'}
+                      txn="Off-chain"
+                      event={`UTR ${escrow.utr_number} submitted`}
+                      type="success"
+                    />
+                  )}
+                  {isFinalStage && (
+                    <LogEntry
+                      time={new Date(escrow.updated_at).toLocaleString()}
+                      txn={escrow.offchain_txid || 'Algorand'}
+                      event="Property token unfrozen — full transfer rights granted"
+                      type="success"
+                    />
+                  )}
                 </div>
               </div>
             </div>
           </div>
 
-          {/* Sidebar */}
           <div className="escrow-side">
-            {/* Property */}
             <div className="card animate-fade">
               <div className="card-body">
                 <h4 style={{ marginBottom: 14 }}><Building2 size={15} /> Property</h4>
-                {escrow ? (
-                  <>
-                    <div className="escrow-prop-img">
-                      <span>{escrow.property_title?.includes('Flat') ? '🏢' : '🌾'}</span>
-                    </div>
-                    <div className="escrow-prop-name">{escrow.property_title}</div>
-                    <div className="escrow-prop-price">{formatPrice(escrow.amount)}</div>
-                    <Link to={`/properties/${escrow.property_id}`} className="btn btn-outline btn-sm w-full" style={{ marginTop: 12 }}>
-                      View Property <ExternalLink size={12} />
-                    </Link>
-                  </>
-                ) : <p>Property details unavailable</p>}
+                <div className="escrow-prop-img">
+                  <span>{escrow.property_title?.toLowerCase().includes('land') ? '🌾' : '🏢'}</span>
+                </div>
+                <div className="escrow-prop-name">{escrow.property_title}</div>
+                <div className="escrow-prop-price">{formatPrice(escrow.amount)}</div>
+                {escrow.property_id && (
+                  <Link to={`/properties/${escrow.property_id}`} className="btn btn-outline btn-sm w-full" style={{ marginTop: 12 }}>
+                    View Property <ExternalLink size={12} />
+                  </Link>
+                )}
               </div>
             </div>
 
-            {/* Parties */}
             <div className="card animate-fade" style={{ marginTop: 16 }}>
               <div className="card-body">
                 <h4 style={{ marginBottom: 14 }}>Parties</h4>
@@ -422,18 +499,22 @@ export default function Escrow() {
                   <div className="party-info">
                     <div className="avatar avatar-sm">B</div>
                     <div style={{ overflow: 'hidden' }}>
-                      <div className="party-name mono text-xs" style={{ whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{escrow.buyer_wallet}</div>
+                      <div className="party-name mono text-xs" style={{ whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
+                        {escrow.buyer_wallet}
+                      </div>
                       <div className="party-status"><CheckCircle size={10} color="var(--clr-success)" /> KYC Verified</div>
                     </div>
                   </div>
                 </div>
-                <div className="divider divider-sm" />
+                <div className="divider my-16" />
                 <div className="party-row" style={{ overflow: 'hidden' }}>
                   <div className="party-role">Seller</div>
                   <div className="party-info">
                     <div className="avatar avatar-sm">S</div>
                     <div style={{ overflow: 'hidden' }}>
-                      <div className="party-name mono text-xs" style={{ whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>{escrow.seller_wallet}</div>
+                      <div className="party-name mono text-xs" style={{ whiteSpace: 'nowrap', textOverflow: 'ellipsis' }}>
+                        {escrow.seller_wallet}
+                      </div>
                       <div className="party-status"><CheckCircle size={10} color="var(--clr-success)" /> KYC Verified</div>
                     </div>
                   </div>
@@ -441,24 +522,34 @@ export default function Escrow() {
               </div>
             </div>
 
-            {/* Escrow details */}
             <div className="card animate-fade" style={{ marginTop: 16 }}>
               <div className="card-body">
                 <h4 style={{ marginBottom: 14 }}>Escrow Details</h4>
                 <div className="esc-detail-rows">
                   <div className="esc-row"><span>Amount</span><strong>{formatPrice(escrow.amount)}</strong></div>
-                  <div className="esc-row"><span>Token Locked</span><span className={escrow.token_locked ? 'ok' : 'pending-txt'}>{escrow.token_locked ? '✓ Yes' : 'Pending'}</span></div>
-                  <div className="esc-row"><span>Payment Locked</span><span className={escrow.payment_locked ? 'ok' : 'pending-txt'}>{escrow.payment_locked ? '✓ Yes' : 'Pending'}</span></div>
-                  <div className="esc-row"><span>Created</span><span>{escrow.created_at}</span></div>
-                  <div className="esc-row"><span>Updated</span><span>{escrow.updated_at}</span></div>
+                  <div className="esc-row">
+                    <span>ASA Token</span>
+                    <a href={explorer.asset(tokenId)} target="_blank" rel="noreferrer" className="text-blue font-bold">
+                      #{tokenId}
+                    </a>
+                  </div>
+                  <div className="esc-row">
+                    <span>Token Locked</span>
+                    <span className={escrow.token_locked ? 'ok' : 'pending-txt'}>{escrow.token_locked ? '✓ Yes' : 'Pending'}</span>
+                  </div>
+                  <div className="esc-row">
+                    <span>Payment Locked</span>
+                    <span className={escrow.payment_locked ? 'ok' : 'pending-txt'}>{escrow.payment_locked ? '✓ Yes' : 'Pending'}</span>
+                  </div>
+                  <div className="esc-row"><span>Created</span><span>{new Date(escrow.created_at).toLocaleDateString()}</span></div>
+                  <div className="esc-row"><span>Updated</span><span>{new Date(escrow.updated_at).toLocaleDateString()}</span></div>
                 </div>
               </div>
             </div>
 
-            {/* Security */}
             <div className="escrow-security animate-fade">
               <Shield size={14} />
-              <p>Funds and tokens are held in a non-custodial Algorand smart contract. No party (including D‑LAND) can access them until both sides fulfill their obligations.</p>
+              <p>Funds and tokens are held in a non-custodial Algorand PyTeal LogicSig contract. Neither party nor Tock-IT can redirect funds outside the atomic swap rules.</p>
             </div>
           </div>
         </div>
@@ -468,7 +559,7 @@ export default function Escrow() {
 }
 
 function LogEntry({ time, txn, event, type }) {
-  const colors = { info: 'info', success: 'success', pending: 'warning' }
+  const isRealTxid = txn && txn.length > 20 && !txn.includes(' ')
   return (
     <div className="log-entry">
       <div className={`log-dot ${type}`} />
@@ -477,8 +568,19 @@ function LogEntry({ time, txn, event, type }) {
         <div className="log-meta">
           <Clock size={10} /> {time}
           {txn !== 'Pending' && (
-            <><span className="mono" style={{ fontSize: '0.72rem' }}> · TXN: {txn}</span>
-              <ExternalLink size={10} /></>
+            isRealTxid ? (
+              <a
+                href={explorer.tx(txn)}
+                target="_blank"
+                rel="noreferrer"
+                className="mono text-blue inline-flex items-center gap-4"
+                style={{ fontSize: '0.72rem' }}
+              >
+                · TXN: {txn.slice(0, 12)}… <ExternalLink size={10} />
+              </a>
+            ) : (
+              <span className="mono" style={{ fontSize: '0.72rem' }}> · {txn}</span>
+            )
           )}
         </div>
       </div>

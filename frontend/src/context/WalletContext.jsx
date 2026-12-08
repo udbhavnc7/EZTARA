@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react'
 import { PeraWalletConnect } from '@perawallet/connect'
+import { apiFetch } from '../utils/api'
 
 const WalletContext = createContext(null)
 
@@ -7,11 +8,23 @@ const peraWallet = new PeraWalletConnect({
   chainId: 416002, // Algorand TestNet (use 416001 for MainNet)
 })
 
+async function fetchTestnetBalance(addr) {
+  try {
+    const res = await fetch(`https://testnet-api.algonode.cloud/v2/accounts/${addr}`)
+    if (!res.ok) return 0
+    const data = await res.json()
+    return Math.round((Number(data.amount || 0) / 1_000_000) * 10000) / 10000
+  } catch {
+    return 0
+  }
+}
+
 export function WalletProvider({ children }) {
   const [address, setAddress] = useState(null)
   const [connecting, setConnecting] = useState(false)
   const [kycStatus, setKycStatus] = useState('none')
   const [userDetails, setUserDetails] = useState(null)
+  const [algoBalance, setAlgoBalance] = useState(0)
   const [sessionChecked, setSessionChecked] = useState(false)
   const [fetchingKyc, setFetchingKyc] = useState(false)
   const isConnectedRef = useRef(false)
@@ -20,23 +33,24 @@ export function WalletProvider({ children }) {
     ? `${address.slice(0, 6)}…${address.slice(-4)}`
     : null
 
-  // Check user verification status from backend
   const fetchUserStatus = useCallback(async (walletAddr) => {
     setFetchingKyc(true)
     try {
-      const res = await fetch(`http://127.0.0.1:1000/api/user/status/${walletAddr}`)
-      const data = await res.json()
-      if (data.success) {
-        if (data.verified) {
-          setKycStatus('verified')
-          setUserDetails(data.user)
-        } else {
-          setKycStatus('none')
-          setUserDetails(null)
-        }
+      const [{ ok, data }, chainBal] = await Promise.all([
+        apiFetch(`/api/user/status/${walletAddr}`).catch(() => ({ ok: false, data: {} })),
+        fetchTestnetBalance(walletAddr),
+      ])
+
+      if (ok && data.success) {
+        setUserDetails(data.user || null)
+        setKycStatus(data.verified ? 'verified' : 'none')
+        const backendBal = Number(data.algo_balance ?? data.user?.algo_balance ?? 0)
+        setAlgoBalance(chainBal > 0 ? chainBal : backendBal)
+      } else {
+        setAlgoBalance(chainBal)
       }
     } catch (err) {
-      console.error("Error fetching user KYC status:", err)
+      console.error('Error fetching user KYC status:', err)
     } finally {
       setFetchingKyc(false)
     }
@@ -46,12 +60,12 @@ export function WalletProvider({ children }) {
     setAddress(null)
     setKycStatus('none')
     setUserDetails(null)
+    setAlgoBalance(0)
     isConnectedRef.current = false
   }, [])
 
-  // Reconnect on page load if the user was previously connected
   useEffect(() => {
-    let active = true;
+    let active = true
 
     async function initSession() {
       try {
@@ -64,11 +78,10 @@ export function WalletProvider({ children }) {
           const addr = accounts[0]
           setAddress(addr)
           isConnectedRef.current = true
-          // Fetch user KYC status before session initialization finishes
           await fetchUserStatus(addr)
         }
-      } catch (err) {
-        // No previous session — do nothing
+      } catch {
+        // No previous session
       } finally {
         if (active) {
           setSessionChecked(true)
@@ -77,21 +90,23 @@ export function WalletProvider({ children }) {
     }
 
     initSession()
-
     return () => {
       active = false
     }
   }, [handleDisconnectEvent, fetchUserStatus])
 
-  // Build a wallet-like object for backwards compatibility with the rest of the app
   const wallet = address
     ? {
         address,
         short: shortAddress,
-        algo_balance: 0,
+        algo_balance: algoBalance,
         kyc_status: kycStatus,
-        name: userDetails?.full_name || shortAddress,
+        name: userDetails?.full_name && userDetails.full_name !== 'Anonymous User'
+          ? userDetails.full_name
+          : shortAddress,
         email: userDetails?.email || null,
+        pan_number: userDetails?.pan_number || null,
+        phone_number: userDetails?.phone_number || null,
       }
     : null
 
@@ -107,11 +122,9 @@ export function WalletProvider({ children }) {
         const addr = accounts[0]
         setAddress(addr)
         isConnectedRef.current = true
-        // Fetch user KYC status immediately
         await fetchUserStatus(addr)
       }
     } catch (error) {
-      // User closed the modal or rejected — do nothing
       if (error?.data?.type !== 'CONNECT_MODAL_CLOSED') {
         console.error('Pera Wallet connect error:', error)
       }
@@ -129,6 +142,7 @@ export function WalletProvider({ children }) {
     setAddress(null)
     setKycStatus('none')
     setUserDetails(null)
+    setAlgoBalance(0)
     isConnectedRef.current = false
   }, [])
 
@@ -137,6 +151,13 @@ export function WalletProvider({ children }) {
     if (address) {
       fetchUserStatus(address)
     }
+  }, [address, fetchUserStatus])
+
+  const refreshWallet = useCallback(() => {
+    if (address) {
+      return fetchUserStatus(address)
+    }
+    return Promise.resolve()
   }, [address, fetchUserStatus])
 
   const kycVerified = kycStatus === 'verified'
@@ -150,10 +171,11 @@ export function WalletProvider({ children }) {
         connect,
         disconnect,
         updateKyc,
+        refreshWallet,
         isConnected,
         kycVerified,
         loading,
-        peraWallet, // expose for signing transactions later
+        peraWallet,
       }}
     >
       {children}

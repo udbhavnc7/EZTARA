@@ -1,144 +1,126 @@
 import { useState, useEffect } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import {
-  Search, SlidersHorizontal, MapPin, Building2, Landmark,
-  ShieldCheck, LayoutGrid
+  Search, SlidersHorizontal, Building2, Landmark, LayoutGrid
 } from 'lucide-react'
-import { PROPERTIES } from '../data/mockData'
+import { apiFetch, mapListingToProperty } from '../utils/api'
 import PropertyCard from '../components/PropertyCard'
 import './Marketplace.css'
 
 export default function Marketplace() {
-  const [searchQuery, setSearchQuery] = useState('')
-  const [typeFilter, setTypeFilter] = useState('all') // all, flat, land
-  const [statusFilter, setStatusFilter] = useState('all') // all, listed, escrow
-  
+  const [searchParams, setSearchParams] = useSearchParams()
+
+  const [searchQuery, setSearchQuery] = useState(searchParams.get('q') || '')
+  const [typeFilter, setTypeFilter] = useState(searchParams.get('type') || 'all')
+  const [statusFilter, setStatusFilter] = useState(searchParams.get('status') || 'all')
+  const [sortOrder, setSortOrder] = useState('newest')
+
   const [properties, setProperties] = useState([])
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    fetch('http://127.0.0.1:1000/api/listings')
-      .then(res => res.json())
-      .then(data => {
-        if (data.success) {
-          const transformed = data.data.map(listing => {
-            const rera = listing.rera_records || {}
-            const apt = listing.apartment_records || {}
-            
-            const isFlat = listing.property_type === 'flat' || rera.no_of_flats > 0
-            
-            const title = isFlat && apt.flatname 
-              ? `${apt.flatname} - Flat ${apt.flatno}` 
-              : `${isFlat ? 'Flat' : 'Land'} in ${rera.location_village || 'Unknown'}`
-              
-            const description = isFlat && apt.flatname
-              ? `Spacious flat located in ${apt.location_village || rera.location_village}, ${apt.location_district || rera.location_district}.`
-              : `RERA verified property in ${rera.location_taluk || ''}`
+    setSearchQuery(searchParams.get('q') || '')
+    setTypeFilter(searchParams.get('type') || 'all')
+    setStatusFilter(searchParams.get('status') || 'all')
+  }, [searchParams])
 
-            return {
-              id: listing.id,
-              type: isFlat ? 'flat' : 'land',
-              title: title,
-              description: description,
-              location: { 
-                city: apt.location_district || rera.location_district || 'Unknown', 
-                state: 'Karnataka', 
-                locality: apt.location_village || rera.location_village || 'Unknown', 
-                pincode: '' 
-              },
-              price: Number(listing.price) || 0, 
-              area: apt.area_sqft || rera.area_sqft || 0, 
-              area_unit: 'sqft', 
-              bedrooms: 2, 
-              bathrooms: 2, 
-              floor: 1, 
-              total_floors: 5,
-              rera_id: listing.rera_id, 
-              unit_no: apt.flatno || '',
-              token_id: listing.asset_id, 
-              asset_id: listing.asset_id, 
-              ipfs_cid: '',
-              status: listing.status || 'listed', 
-              owner_wallet: listing.seller_wallet, 
-              owner_name: apt.flat_owner_name || rera.builder_name || 'Anonymous', 
-              kyc_verified: true,
-              amenities: []
-            }
-          })
-          setProperties(transformed)
+  useEffect(() => {
+    setLoading(true)
+    apiFetch('/api/listings')
+      .then(({ ok, data }) => {
+        if (ok && data.success && Array.isArray(data.data)) {
+          setProperties(data.data.map(mapListingToProperty))
         }
       })
       .catch(console.error)
       .finally(() => setLoading(false))
   }, [])
-  
-  // Filtering logic
-  const filtered = properties.filter(p => {
-    // text search
-    const sq = searchQuery.toLowerCase()
-    const matchSearch = !sq || 
-      p.title.toLowerCase().includes(sq) ||
-      p.location.city.toLowerCase().includes(sq) ||
-      p.location.locality.toLowerCase().includes(sq) ||
-      p.rera_id?.toLowerCase().includes(sq) ||
-      p.survey_no?.toLowerCase().includes(sq)
 
-    // type filter
-    const matchType = typeFilter === 'all' || p.type === typeFilter
+  const updateFilterParam = (key, val) => {
+    const next = new URLSearchParams(searchParams)
+    if (!val || val === 'all') next.delete(key)
+    else next.set(key, val)
+    setSearchParams(next, { replace: true })
+  }
 
-    // status filter
-    const matchStatus = statusFilter === 'all' || p.status === statusFilter
+  const filtered = properties
+    .filter((p) => {
+      const sq = searchQuery.trim().toLowerCase()
+      const matchSearch =
+        !sq ||
+        p.title.toLowerCase().includes(sq) ||
+        p.location.city.toLowerCase().includes(sq) ||
+        p.location.locality.toLowerCase().includes(sq) ||
+        p.rera_id?.toLowerCase().includes(sq) ||
+        p.rtc_number?.toLowerCase().includes(sq) ||
+        p.survey_no?.toLowerCase().includes(sq) ||
+        String(p.token_id || '').includes(sq)
 
-    return matchSearch && matchType && matchStatus
-  })
+      const matchType = typeFilter === 'all' || p.type === typeFilter
+      const matchStatus = statusFilter === 'all' || p.status === statusFilter
+      return matchSearch && matchType && matchStatus
+    })
+    .sort((a, b) => {
+      if (sortOrder === 'price_asc') return a.price - b.price
+      if (sortOrder === 'price_desc') return b.price - a.price
+      return new Date(b.created_at || 0) - new Date(a.created_at || 0)
+    })
 
   return (
     <div className="marketplace-page">
-      {/* Search Header */}
       <div className="mk-header">
         <div className="container">
           <div className="mk-header-inner text-center anim-fade">
             <h1>Property Marketplace</h1>
             <p>Browse verified, tokenized real estate on the Algorand blockchain.</p>
-            
+
             <div className="mk-search-bar card mt-12">
               <div className="mk-sb-input">
                 <Search size={18} className="mk-sb-icon" />
-                <input 
-                  type="text" 
-                  placeholder="Search by location, RERA ID, or Survey No..." 
+                <input
+                  type="text"
+                  placeholder="Search by location, RERA ID, RTC/Survey No, or ASA ID..."
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value)
+                    updateFilterParam('q', e.target.value)
+                  }}
                 />
               </div>
-              <button className="btn btn-primary btn-lg mk-sb-btn">Search</button>
+              <button
+                type="button"
+                className="btn btn-primary btn-lg mk-sb-btn"
+                onClick={() => updateFilterParam('q', searchQuery)}
+              >
+                Search
+              </button>
             </div>
           </div>
         </div>
       </div>
 
       <div className="container" style={{ paddingBottom: 80 }}>
-        {/* Filters Row */}
         <div className="mk-filters anim-fade-1">
           <div className="mk-filter-group">
-            <span className="mk-filter-label"><SlidersHorizontal size={14} /> Property Type:</span>
+            <span className="mk-filter-label"><SlidersHorizontal size={14} /> Type:</span>
             <div className="tabs">
-              <button 
+              <button
                 className={`tab-btn ${typeFilter === 'all' ? 'active' : ''}`}
-                onClick={() => setTypeFilter('all')}
+                onClick={() => { setTypeFilter('all'); updateFilterParam('type', 'all') }}
               >
                 All
               </button>
-              <button 
+              <button
                 className={`tab-btn ${typeFilter === 'flat' ? 'active' : ''}`}
-                onClick={() => setTypeFilter('flat')}
+                onClick={() => { setTypeFilter('flat'); updateFilterParam('type', 'flat') }}
               >
-                <Building2 size={13} style={{ display:'inline', marginRight:4, verticalAlign:-2 }} /> Flats
+                <Building2 size={13} style={{ display: 'inline', marginRight: 4, verticalAlign: -2 }} /> Flats
               </button>
-              <button 
+              <button
                 className={`tab-btn ${typeFilter === 'land' ? 'active' : ''}`}
-                onClick={() => setTypeFilter('land')}
+                onClick={() => { setTypeFilter('land'); updateFilterParam('type', 'land') }}
               >
-                <Landmark size={13} style={{ display:'inline', marginRight:4, verticalAlign:-2 }} /> Land
+                <Landmark size={13} style={{ display: 'inline', marginRight: 4, verticalAlign: -2 }} /> Land
               </button>
             </div>
           </div>
@@ -146,43 +128,66 @@ export default function Marketplace() {
           <div className="mk-filter-group">
             <span className="mk-filter-label">Status:</span>
             <div className="tabs">
-              <button 
+              <button
                 className={`tab-btn ${statusFilter === 'all' ? 'active' : ''}`}
-                onClick={() => setStatusFilter('all')}
+                onClick={() => { setStatusFilter('all'); updateFilterParam('status', 'all') }}
               >
                 All
               </button>
-              <button 
+              <button
                 className={`tab-btn ${statusFilter === 'listed' ? 'active' : ''}`}
-                onClick={() => setStatusFilter('listed')}
+                onClick={() => { setStatusFilter('listed'); updateFilterParam('status', 'listed') }}
               >
                 Listed (Sale)
               </button>
-              <button 
+              <button
                 className={`tab-btn ${statusFilter === 'escrow' ? 'active' : ''}`}
-                onClick={() => setStatusFilter('escrow')}
+                onClick={() => { setStatusFilter('escrow'); updateFilterParam('status', 'escrow') }}
               >
                 In Escrow
               </button>
             </div>
           </div>
-          
+
+          <div className="mk-filter-group">
+            <span className="mk-filter-label">Sort:</span>
+            <select
+              className="form-input form-select"
+              style={{ width: 'auto', padding: '7px 32px 7px 12px', fontSize: '0.84rem' }}
+              value={sortOrder}
+              onChange={(e) => setSortOrder(e.target.value)}
+            >
+              <option value="newest">Newest First</option>
+              <option value="price_asc">Price: Low to High</option>
+              <option value="price_desc">Price: High to Low</option>
+            </select>
+          </div>
+
           <div style={{ flex: 1 }} />
-          
+
           <div className="mk-results-count">
             <strong>{filtered.length}</strong> properties found
           </div>
         </div>
 
-        {/* Results Grid */}
-        {filtered.length === 0 ? (
+        {loading ? (
+          <div className="text-center section">
+            <div className="spinner spinner-lg" style={{ margin: '0 auto' }} />
+            <p className="text-gray mt-12">Loading verified properties…</p>
+          </div>
+        ) : filtered.length === 0 ? (
           <div className="mk-empty text-center anim-fade-2">
             <LayoutGrid size={48} strokeWidth={1} />
             <h3>No properties found</h3>
             <p>Try adjusting your search filters or browse all properties.</p>
-            <button 
-              className="btn btn-outline" 
-              onClick={() => { setSearchQuery(''); setTypeFilter('all'); setStatusFilter('all'); }}
+            <button
+              className="btn btn-outline"
+              onClick={() => {
+                setSearchQuery('')
+                setTypeFilter('all')
+                setStatusFilter('all')
+                setSearchParams({}, { replace: true })
+              }}
               style={{ marginTop: 16 }}
             >
               Clear Filters
@@ -190,7 +195,7 @@ export default function Marketplace() {
           </div>
         ) : (
           <div className="grid-3 anim-fade-2">
-            {filtered.map(prop => (
+            {filtered.map((prop) => (
               <PropertyCard key={prop.id} property={prop} />
             ))}
           </div>

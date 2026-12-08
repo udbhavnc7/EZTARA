@@ -1,71 +1,37 @@
-import { useParams, Link, useNavigate } from 'react-router-dom'
-import { useState, useEffect } from 'react'
+import { useParams, Link } from 'react-router-dom'
+import { useState, useEffect, useRef } from 'react'
 import {
   MapPin, CheckCircle, ShieldCheck, FileText, Maximize, Zap,
-  AlertCircle, History, ExternalLink, User, Building2, Landmark
+  AlertCircle, History, ExternalLink, User, Building2, Landmark, Lock
 } from 'lucide-react'
 import { useWallet } from '../context/WalletContext'
-import { PROPERTIES, formatPrice, getStatusBadge, STATUS_LABEL } from '../data/mockData'
+import {
+  apiFetch, explorer, formatPrice, getStatusBadge,
+  mapListingToProperty, STATUS_LABEL
+} from '../utils/api'
 import './PropertyDetail.css'
 
 export default function PropertyDetail() {
   const { id } = useParams()
-  const { wallet, isConnected } = useWallet()
-  const navigate = useNavigate()
-  
+  const { wallet, isConnected, connect } = useWallet()
+
   const [loading, setLoading] = useState(false)
   const [successMsg, setSuccessMsg] = useState('')
+  const [errorMsg, setErrorMsg] = useState('')
   const [property, setProperty] = useState(null)
+  const [offerAmount, setOfferAmount] = useState('')
   const [fetchLoading, setFetchLoading] = useState(true)
+  const [showHistory, setShowHistory] = useState(false)
+  const historyRef = useRef(null)
 
   useEffect(() => {
-    fetch('http://127.0.0.1:1000/api/listings')
-      .then(res => res.json())
-      .then(data => {
-        if (data.success) {
-          const raw = data.data.find(x => x.id === id)
-          if (raw) {
-            const rera = raw.rera_records || {}
-            const apt = raw.apartment_records || {}
-            const isFlat = rera.no_of_flats > 0
-            
-            const title = isFlat && apt.flatname 
-              ? `${apt.flatname} - Flat ${apt.flatno}` 
-              : `${isFlat ? 'Flat' : 'Land'} in ${rera.location_village || 'Unknown'}`
-              
-            const description = isFlat && apt.flatname
-              ? `Spacious flat located in ${apt.location_village || rera.location_village}, ${apt.location_district || rera.location_district}.`
-              : raw.description || `Beautiful ${isFlat ? 'flat' : 'land'} located in ${rera.location_village || 'the area'}. Fully verified by government records.`
-
-            setProperty({
-              id: raw.id,
-              type: isFlat ? 'flat' : 'land',
-              status: raw.status || 'listed',
-              title: title,
-              location: {
-                locality: apt.location_village || rera.location_village || 'Locality',
-                city: apt.location_district || rera.location_district || 'City',
-                state: rera.location_state || 'State',
-                pincode: rera.location_pincode || '000000'
-              },
-              price: Number(raw.price),
-              description: description,
-              area: apt.area_sqft || rera.area_sqft || 1000,
-              area_unit: isFlat ? 'sq.ft' : 'sq.m',
-              bedrooms: isFlat ? 2 : 0,
-              bathrooms: isFlat ? 2 : 0,
-              floor: 1,
-              total_floors: 4,
-              amenities: ['Verified Asset', 'Clear Title', 'Smart Contract Ready'],
-              owner_wallet: raw.seller_wallet,
-              owner_name: rera.promoter_name || 'Promoter',
-              token_id: raw.asset_id,
-              ipfs_cid: 'bafyreiautr...',
-              rera_id: rera.rera_id,
-              survey_no: rera.survey_no || 'N/A',
-              kyc_verified: true
-            })
-          }
+    setFetchLoading(true)
+    apiFetch(`/api/listings/${id}`)
+      .then(({ ok, data }) => {
+        if (ok && data.success && data.data) {
+          const mapped = mapListingToProperty(data.data)
+          setProperty(mapped)
+          setOfferAmount(String(mapped.price || ''))
         }
       })
       .catch(console.error)
@@ -73,9 +39,13 @@ export default function PropertyDetail() {
   }, [id])
 
   if (fetchLoading) {
-    return <div className="container text-center section"><div className="spinner mt-24"></div></div>
+    return (
+      <div className="container text-center section">
+        <div className="spinner spinner-lg" style={{ margin: '0 auto' }} />
+      </div>
+    )
   }
-  
+
   if (!property) {
     return (
       <div className="container text-center section">
@@ -88,37 +58,47 @@ export default function PropertyDetail() {
   const isFlat = property.type === 'flat'
   const isOwner = isConnected && wallet?.address === property.owner_wallet
   const canBuy = isConnected && !isOwner && property.status === 'listed'
+  const ownershipQuery = property.token_id || property.rera_id || property.rtc_number || ''
 
-  const handleInterest = async () => {
-    if (!isConnected) return navigate('/')
+  const handleInterest = async (e) => {
+    e.preventDefault()
+    if (!isConnected) return connect()
+    setErrorMsg('')
+    const parsedAmt = Number(offerAmount)
+    if (!parsedAmt || parsedAmt <= 0) {
+      setErrorMsg('Please enter a valid offer amount in ALGO.')
+      return
+    }
     try {
       setLoading(true)
-      const res = await fetch('http://127.0.0.1:1000/api/buy-request', {
+      const { ok, data } = await apiFetch('/api/buy-request', {
         method: 'POST',
         body: JSON.stringify({
           listing_id: property.id,
           buyer_wallet: wallet.address,
           buyer_name: wallet.name || 'Anonymous',
-          amount: property.price
-        })
+          amount: parsedAmt,
+        }),
       })
-      const data = await res.json()
-      if (data.success) {
+      if (ok && data.success) {
         setSuccessMsg('Purchase request sent securely to the owner!')
       } else {
-        alert("Could not send request: " + data.error)
+        setErrorMsg(data.error || 'Could not send purchase request.')
       }
-    } catch (e) {
-      console.error(e)
-      alert("Network error.")
+    } catch {
+      setErrorMsg('Network error while sending request.')
     } finally {
       setLoading(false)
     }
   }
 
+  const handleToggleHistory = () => {
+    setShowHistory(true)
+    setTimeout(() => historyRef.current?.scrollIntoView({ behavior: 'smooth' }), 50)
+  }
+
   return (
     <div className="pd-page">
-      {/* Top Banner Area */}
       <div className="pd-banner">
         <div className="container">
           <div className="pd-breadcrumb">
@@ -133,17 +113,16 @@ export default function PropertyDetail() {
 
       <div className="container pd-main anim-fade">
         <div className="pd-grid">
-          {/* Left Column */}
           <div className="pd-left">
             <div className="pd-hero-img card">
               <div className="pd-hero-emoji">{isFlat ? '🏢' : '🌾'}</div>
               <div className="pd-badges">
                 <span className={`badge badge-${getStatusBadge(property.status)}`}>
-                  {STATUS_LABEL[property.status]}
+                  {STATUS_LABEL[property.status] || property.status}
                 </span>
                 <span className="badge badge-gray mx-top">
                   {isFlat ? <Building2 size={11} className="mr-1" /> : <Landmark size={11} className="mr-1" />}
-                  {isFlat ? 'Flat' : 'Land'}
+                  {isFlat ? 'Flat' : (property.land_type || 'Land')}
                 </span>
               </div>
             </div>
@@ -154,7 +133,8 @@ export default function PropertyDetail() {
                   <h1 className="pd-title">{property.title}</h1>
                   <div className="pd-location">
                     <MapPin size={16} />
-                    {property.location.locality}, {property.location.city}, {property.location.state} — {property.location.pincode}
+                    {property.location.locality}
+                    {property.location.taluk ? `, ${property.location.taluk}` : ''}, {property.location.city}, {property.location.state}
                   </div>
                 </div>
                 <div className="pd-price-lg">{formatPrice(property.price)}</div>
@@ -162,9 +142,9 @@ export default function PropertyDetail() {
 
               <div className="divider my-24" />
 
-              <h3 className="section-title" style={{ fontSize:'1.4rem' }}>Overview</h3>
+              <h3 className="section-title" style={{ fontSize: '1.4rem' }}>Overview</h3>
               <p className="pd-desc">{property.description}</p>
-              
+
               <div className="pd-specs-grid mt-12">
                 <div className="pd-spec-box">
                   <div className="pd-spec-icon"><Maximize size={18} /></div>
@@ -173,65 +153,141 @@ export default function PropertyDetail() {
                     <div className="pd-spec-val">{property.area} {property.area_unit}</div>
                   </div>
                 </div>
-                {isFlat && (
-                  <>
-                    <div className="pd-spec-box">
-                      <div className="pd-spec-icon">🛏️</div>
-                      <div>
-                        <div className="pd-spec-lbl">Bedrooms</div>
-                        <div className="pd-spec-val">{property.bedrooms} Bed</div>
-                      </div>
+                {isFlat && property.unit_no && (
+                  <div className="pd-spec-box">
+                    <div className="pd-spec-icon">🏠</div>
+                    <div>
+                      <div className="pd-spec-lbl">Unit No</div>
+                      <div className="pd-spec-val">Flat {property.unit_no}</div>
                     </div>
-                    <div className="pd-spec-box">
-                      <div className="pd-spec-icon">🚿</div>
-                      <div>
-                        <div className="pd-spec-lbl">Bathrooms</div>
-                        <div className="pd-spec-val">{property.bathrooms} Bath</div>
-                      </div>
-                    </div>
-                    <div className="pd-spec-box">
-                      <div className="pd-spec-icon">🏢</div>
-                      <div>
-                        <div className="pd-spec-lbl">Floor</div>
-                        <div className="pd-spec-val">{property.floor} out of {property.total_floors}</div>
-                      </div>
-                    </div>
-                  </>
+                  </div>
                 )}
+                {!isFlat && property.land_type && (
+                  <div className="pd-spec-box">
+                    <div className="pd-spec-icon">🌱</div>
+                    <div>
+                      <div className="pd-spec-lbl">Land Type</div>
+                      <div className="pd-spec-val">{property.land_type}</div>
+                    </div>
+                  </div>
+                )}
+                <div className="pd-spec-box">
+                  <div className="pd-spec-icon"><ShieldCheck size={18} /></div>
+                  <div>
+                    <div className="pd-spec-lbl">Encumbrance</div>
+                    <div className="pd-spec-val" style={{ textTransform: 'capitalize' }}>
+                      {property.encumbrance_status || 'clear'}
+                    </div>
+                  </div>
+                </div>
+                <div className="pd-spec-box">
+                  <div className="pd-spec-icon">⏱️</div>
+                  <div>
+                    <div className="pd-spec-lbl">UTR Window</div>
+                    <div className="pd-spec-val">{property.expiry_days} days</div>
+                  </div>
+                </div>
               </div>
 
-              <h3 className="section-title mt-24" style={{ fontSize:'1.4rem', marginTop: 32 }}>Features & Amenities</h3>
+              <h3 className="section-title mt-24" style={{ fontSize: '1.4rem', marginTop: 32 }}>Verified Highlights</h3>
               <div className="pd-amenities">
-                {property.amenities.map(a => (
+                {property.amenities.map((a) => (
                   <div key={a} className="pd-amenity-chip"><CheckCircle size={14} /> {a}</div>
                 ))}
+              </div>
+
+              {/* Ownership & Transfer History Section */}
+              <div ref={historyRef} className="card mt-24" style={{ marginTop: 32 }}>
+                <div className="card-body">
+                  <div className="flex justify-between items-center mb-16">
+                    <h3 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                      <History size={18} /> On-Chain Ownership History
+                    </h3>
+                    {!showHistory && property.ownership_history.length > 0 && (
+                      <button className="btn btn-ghost btn-sm" onClick={() => setShowHistory(true)}>
+                        Expand ({property.ownership_history.length})
+                      </button>
+                    )}
+                  </div>
+                  {property.ownership_history.length === 0 ? (
+                    <p className="text-sm text-gray">No recorded ownership transfers yet.</p>
+                  ) : (
+                    <div className="flex flex-col gap-12">
+                      {property.ownership_history.map((h) => (
+                        <div key={h.id} className="p-12 rounded-md bg-surface-2 border border-border" style={{ padding: 12 }}>
+                          <div className="flex justify-between items-center mb-4">
+                            <span className="font-bold text-sm">
+                              {h.previous_owner_name
+                                ? `${h.previous_owner_name} → ${h.new_owner_name}`
+                                : `Minted to ${h.new_owner_name}`}
+                            </span>
+                            <span className="text-xs text-gray">
+                              {h.transfer_date ? new Date(h.transfer_date).toLocaleString() : ''}
+                            </span>
+                          </div>
+                          <div className="text-xs text-gray mono">
+                            Owner Wallet: {h.new_owner_wallet}
+                          </div>
+                          {h.transaction_signature && (
+                            <div className="text-xs mt-4">
+                              {h.transaction_signature.startsWith('MINT-') ? (
+                                <span className="mono text-gray">{h.transaction_signature}</span>
+                              ) : (
+                                <a
+                                  href={explorer.tx(h.transaction_signature)}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="text-blue mono inline-flex items-center gap-4"
+                                >
+                                  TXN: {h.transaction_signature.slice(0, 14)}… <ExternalLink size={11} />
+                                </a>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           </div>
 
-          {/* Right Column / Sidebar */}
+          {/* Sidebar */}
           <div className="pd-sidebar">
-            {/* Blockchain Verifications Box */}
             <div className="card pd-verify-card mb-24">
               <div className="cv-head"><ShieldCheck size={18} /> Transparent Verification</div>
               <div className="card-body">
-                
                 <div className="vr-row">
                   <div className="vr-lbl">Govt. ID</div>
                   <div className="vr-val mono">
-                    {isFlat ? `RERA: ${property.rera_id}` : `Survey: ${property.survey_no}`}
+                    {isFlat
+                      ? `RERA: ${property.rera_id || 'Verified'}`
+                      : `RTC: ${property.rtc_number || property.survey_no}`}
                     <CheckCircle size={12} className="vr-icon-ok" />
                   </div>
                 </div>
+
+                {!isFlat && property.survey_no && (
+                  <div className="vr-row">
+                    <div className="vr-lbl">Survey Number</div>
+                    <div className="vr-val mono">{property.survey_no}</div>
+                  </div>
+                )}
 
                 <div className="vr-row">
                   <div className="vr-lbl">On-Chain Asset</div>
                   <div className="vr-val">
                     {property.token_id ? (
-                      <span className="flex items-center gap-4 text-primary-dark font-bold">
+                      <a
+                        href={explorer.asset(property.token_id)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center gap-4 text-primary-dark font-bold"
+                      >
                         <Zap size={14} /> ASA {property.token_id}
                         <ExternalLink size={12} className="ml-1" />
-                      </span>
+                      </a>
                     ) : (
                       <span className="text-gray italic">Not Tokenized</span>
                     )}
@@ -242,21 +298,43 @@ export default function PropertyDetail() {
                   <div className="vr-lbl">IPFS Metadata</div>
                   <div className="vr-val mono text-xs">
                     {property.ipfs_cid ? (
-                     <a href={`https://ipfs.io/ipfs/${property.ipfs_cid}`} target="_blank" rel="noreferrer" className="flex items-center gap-4 text-blue">
-                       {property.ipfs_cid.slice(0, 10)}... <ExternalLink size={12} />
-                     </a>
-                    ) : 'Pending'}
+                      <a
+                        href={explorer.ipfs(property.ipfs_cid)}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center gap-4 text-blue"
+                      >
+                        {property.ipfs_cid.slice(0, 12)}… <ExternalLink size={12} />
+                      </a>
+                    ) : 'Pinned on Mint'}
                   </div>
                 </div>
 
-                <Link to="/ownership-check" className="btn btn-outline w-full mt-12 text-sm justify-center">
+                {property.raw_doc_url && (
+                  <div className="vr-row">
+                    <div className="vr-lbl">Title Document</div>
+                    <div className="vr-val text-xs">
+                      <a
+                        href={property.raw_doc_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="flex items-center gap-4 text-blue"
+                      >
+                        View Attached Document <ExternalLink size={12} />
+                      </a>
+                    </div>
+                  </div>
+                )}
+
+                <Link
+                  to={`/ownership-check?q=${encodeURIComponent(ownershipQuery)}&type=${property.type}`}
+                  className="btn btn-outline w-full mt-12 text-sm justify-center"
+                >
                   <FileText size={14} /> Run Full Govt Ownership Check
                 </Link>
-
               </div>
             </div>
 
-            {/* Seller Box */}
             <div className="card mb-24">
               <div className="card-body">
                 <h4 className="flex items-center gap-8 mb-16"><User size={16} /> Listed By</h4>
@@ -265,7 +343,9 @@ export default function PropertyDetail() {
                   <div>
                     <div className="font-bold">{property.owner_name}</div>
                     <div className="text-sm text-gray mono mt-4" title={property.owner_wallet}>
-                      {property.owner_wallet ? `${property.owner_wallet.slice(0, 8)}...${property.owner_wallet.slice(-8)}` : ''}
+                      {property.owner_wallet
+                        ? `${property.owner_wallet.slice(0, 8)}…${property.owner_wallet.slice(-6)}`
+                        : ''}
                     </div>
                     {property.kyc_verified && (
                       <div className="flex items-center gap-4 text-success text-xs font-bold mt-4">
@@ -277,11 +357,10 @@ export default function PropertyDetail() {
               </div>
             </div>
 
-            {/* Action Box */}
             <div className="card pd-action-card">
               <div className="card-body">
                 <div className="font-display font-bold text-2xl mb-8">{formatPrice(property.price)}</div>
-                
+
                 {isOwner ? (
                   <div className="alert alert-info mb-16">
                     <AlertCircle size={16} /> You own this listing.
@@ -296,37 +375,58 @@ export default function PropertyDetail() {
                   </div>
                 ) : null}
 
+                {errorMsg && (
+                  <div className="alert alert-error mb-16">
+                    <AlertCircle size={16} /> {errorMsg}
+                  </div>
+                )}
+
                 {successMsg ? (
                   <div className="alert alert-success">
                     <CheckCircle size={16} /> {successMsg}
                   </div>
                 ) : canBuy ? (
-                  <>
-                    <button 
+                  <form onSubmit={handleInterest}>
+                    <div className="form-group mb-16">
+                      <label className="form-label">Your Offer Amount (ALGO)</label>
+                      <input
+                        type="number"
+                        step="0.0001"
+                        min="0.0001"
+                        required
+                        className="form-input"
+                        value={offerAmount}
+                        onChange={(e) => setOfferAmount(e.target.value)}
+                      />
+                    </div>
+                    <button
+                      type="submit"
                       className="btn btn-primary btn-lg w-full justify-center"
-                      onClick={handleInterest}
                       disabled={loading}
                     >
                       {loading ? <><div className="spinner border-dark" /> Sending…</> : 'Request to Buy'}
                     </button>
                     <p className="text-xs text-gray text-center mt-12 line-height-tight">
-                      By submitting a buy request, the owner will receive your offer via the smart contract Escrow generator. No funds are moved until escrow is initiated.
+                      The owner receives your offer via the Atomic Escrow generator. No funds move until escrow starts.
                     </p>
-                  </>
+                  </form>
                 ) : !isConnected ? (
-                  <button className="btn btn-blue w-full justify-center" onClick={() => alert('Connect via top right button')}>
+                  <button className="btn btn-blue w-full justify-center" onClick={connect}>
                     Connect Wallet to Buy
                   </button>
                 ) : null}
 
                 <div className="divider my-16" />
 
-                <button className="btn btn-ghost w-full justify-center text-sm">
-                  <History size={16} /> View Transaction History
+                <button
+                  type="button"
+                  className="btn btn-ghost w-full justify-center text-sm"
+                  onClick={handleToggleHistory}
+                >
+                  <History size={16} /> View Transaction History ({property.ownership_history.length})
                 </button>
               </div>
             </div>
-
           </div>
         </div>
       </div>

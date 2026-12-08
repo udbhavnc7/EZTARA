@@ -69,7 +69,7 @@
 
 /* Process Cards */
 .process-card {
-  height: 100%; border: border: 1px solid var(--clr-border);
+  height: 100%; border: 1px solid var(--clr-border);
   background: var(--clr-surface);
 }
 .pc-icon {

@@ -2,17 +2,17 @@ import { useState, useRef, useEffect } from 'react'
 import { Link, useLocation, useNavigate } from 'react-router-dom'
 import {
   Wallet, ChevronDown, Menu, X, BadgeCheck, LogOut,
-  LayoutList, ShoppingBag, ShieldCheck, Activity, Zap
+  LayoutList, ShoppingBag, ShieldCheck, Zap
 } from 'lucide-react'
 import { useWallet } from '../context/WalletContext'
 import './Navbar.css'
 
 const NAV = [
-  { to: '/',                label: 'Home' },
-  { to: '/marketplace',    label: 'Marketplace' },
-  { to: '/ownership-check',label: 'Check Ownership' },
-  { to: '/sell',           label: 'Sell Property' },
-  { to: '/activity',       label: 'My Activity' },
+  { to: '/', label: 'Home' },
+  { to: '/marketplace', label: 'Marketplace' },
+  { to: '/ownership-check', label: 'Check Ownership' },
+  { to: '/sell', label: 'Sell Property' },
+  { to: '/activity', label: 'My Activity' },
 ]
 
 export default function Navbar() {
@@ -23,7 +23,6 @@ export default function Navbar() {
   const [dropOpen, setDropOpen] = useState(false)
   const dropRef = useRef(null)
 
-  // Close dropdown on outside click
   useEffect(() => {
     const handler = (e) => {
       if (dropRef.current && !dropRef.current.contains(e.target)) setDropOpen(false)
@@ -44,13 +43,11 @@ export default function Navbar() {
   return (
     <nav className="navbar" id="main-navbar">
       <div className="container navbar-inner">
-        {/* Logo */}
         <Link to="/" className="nav-logo" onClick={() => setMobileOpen(false)}>
-          {/* <div className="nav-logo-mark">D</div> */}
+          <img src="/logo.svg" alt="Tock-IT" width={30} height={30} style={{ borderRadius: 8 }} />
           <span className="nav-logo-text">TOCK-IT</span>
         </Link>
 
-        {/* Center links */}
         <ul className="nav-links">
           {NAV.map(({ to, label }) => (
             <li key={to}>
@@ -66,7 +63,6 @@ export default function Navbar() {
           ))}
         </ul>
 
-        {/* Right — wallet */}
         <div className="nav-right">
           {!isConnected ? (
             <button
@@ -96,27 +92,31 @@ export default function Navbar() {
 
               {dropOpen && (
                 <div className="wallet-dropdown anim-fade">
-                  {/* Header */}
                   <div className="wdrop-head">
                     <div className="avatar">{wallet.name?.charAt(0)}</div>
                     <div>
                       <div className="wdrop-name">{wallet.name}</div>
                       <div className="wdrop-addr">{wallet.short}</div>
                     </div>
-                    {wallet.kyc_status === 'verified' && (
+                    {wallet.kyc_status === 'verified' ? (
                       <span className="badge badge-success"><BadgeCheck size={9} /> KYC</span>
+                    ) : (
+                      <span className="badge badge-warning">Unverified</span>
                     )}
                   </div>
 
-                  {wallet.algo_balance > 0 && (
-                    <div className="wdrop-balance">
-                      <Zap size={12} />
-                      <span>{wallet.algo_balance.toLocaleString()} ALGO</span>
-                    </div>
-                  )}
+                  <div className="wdrop-balance">
+                    <Zap size={12} />
+                    <span>{Number(wallet.algo_balance || 0).toLocaleString()} ALGO (TestNet)</span>
+                  </div>
 
                   <div className="divider my-8" />
 
+                  {wallet.kyc_status !== 'verified' && (
+                    <Link to="/kyc" className="wdrop-item" onClick={() => setDropOpen(false)}>
+                      <ShieldCheck size={14} /> Complete KYC
+                    </Link>
+                  )}
                   <Link to="/activity?tab=listings" className="wdrop-item" onClick={() => setDropOpen(false)}>
                     <LayoutList size={14} /> My Listings
                   </Link>
@@ -137,7 +137,6 @@ export default function Navbar() {
             </div>
           )}
 
-          {/* Hamburger */}
           <button
             className="nav-hamburger btn btn-ghost btn-icon"
             onClick={() => setMobileOpen(o => !o)}
@@ -148,7 +147,6 @@ export default function Navbar() {
         </div>
       </div>
 
-      {/* Mobile drawer */}
       {mobileOpen && (
         <div className="nav-mobile anim-fade">
           <div className="container">

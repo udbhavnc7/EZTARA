@@ -77,6 +77,7 @@ CREATE TABLE rtc_records (
     area_acres NUMERIC(8,4) NOT NULL CHECK (area_acres > 0.0),
     encumbrance_status VARCHAR(30) NOT NULL DEFAULT 'clear' CHECK (encumbrance_status IN ('clear', 'mortgaged', 'disputed')),
     raw_doc_url TEXT,
+    ipfs_hash VARCHAR(100),
     token_id BIGINT,
     is_token_minted BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
@@ -98,6 +99,7 @@ CREATE TABLE apartment_records (
     area_sqft NUMERIC(10, 2) NOT NULL CHECK (area_sqft > 0.0),
     encumbrance_status VARCHAR(30) NOT NULL DEFAULT 'clear' CHECK (encumbrance_status IN ('clear', 'mortgaged', 'disputed')),
     raw_doc_url TEXT,
+    ipfs_hash VARCHAR(100),
     token_id BIGINT,
     is_token_minted BOOLEAN NOT NULL DEFAULT FALSE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
@@ -114,9 +116,10 @@ CREATE TABLE property_listings (
     token_id BIGINT NOT NULL,
     seller_wallet VARCHAR(58) NOT NULL REFERENCES users(wallet_address),
     price NUMERIC(15, 2) NOT NULL CHECK (price >= 0),
-    status VARCHAR(30) NOT NULL DEFAULT 'listed' CHECK (status IN ('listed', 'escrow', 'sold', 'cancelled')),
+    status VARCHAR(30) NOT NULL DEFAULT 'listed' CHECK (status IN ('listed', 'unlisted', 'escrow', 'sold', 'cancelled')),
     expiry_days INTEGER DEFAULT 7 CHECK (expiry_days > 0),
     property_name VARCHAR(255) NOT NULL,
+    ipfs_hash VARCHAR(100),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
@@ -151,6 +154,10 @@ CREATE TABLE escrows (
     status VARCHAR(30) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'token_locked', 'payment_locked', 'settled', 'completely_settled', 'cancelled')),
     utr_number VARCHAR(100),
     utr_uploaded_at TIMESTAMP WITH TIME ZONE,
+    lock_token_txid VARCHAR(100),
+    lock_payment_txid VARCHAR(100),
+    settle_txid VARCHAR(100),
+    offchain_txid VARCHAR(100),
     expires_at TIMESTAMP WITH TIME ZONE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
@@ -242,6 +249,7 @@ BEGIN
         INSERT INTO property_ownership_history (
             property_type,
             rtc_number,
+            property_name,
             previous_owner_name,
             previous_owner_pan,
             previous_owner_wallet,
@@ -251,6 +259,7 @@ BEGIN
         ) VALUES (
             'land',
             NEW.rtc_number,
+            'Land - ' || NEW.location_village || ' (' || COALESCE(NEW.survey_number, NEW.rtc_number) || ')',
             OLD.owner_name,
             OLD.owner_pan,
             OLD.owner_wallet,
@@ -291,3 +300,11 @@ INSERT INTO rera_records (reraid, builder_name, builder_pan, location_district, 
 ('PRM/KA/RERA/011', 'Oswin', 'ABCDE1234F', 'Bengaluru Urban', 'Bengaluru South', 'Begur', 28000.00, false, ARRAY[101, 102], 'clear', 'Ocean View Residency'),
 ('PRM/KA/RERA/012', 'Oswin', 'ABCDE1234F', 'Bengaluru Urban', 'Bengaluru South', 'Kengeri', 12000.00, false, ARRAY[101, 102], 'clear', 'Oswin Residency')
 ON CONFLICT (reraid) DO NOTHING;
+
+INSERT INTO rtc_records (rtc_number, owner_name, owner_pan, location_district, location_taluk, location_hobli, location_village, survey_number, land_type, area_acres, encumbrance_status, is_token_minted) VALUES
+('RTC/KA/BLR/001', 'Oswin', 'ABCDE1234F', 'Bengaluru Rural', 'Devanahalli', 'Kasaba', 'Bidalur', 'SRV/BLR/2024/101', 'Residential', 1.2500, 'clear', false),
+('RTC/KA/BLR/002', 'Shravan', 'FGHIJ7890U', 'Bengaluru Rural', 'Doddaballapur', 'Madhure', 'Kanaswadi', 'SRV/BLR/2024/102', 'Agricultural', 3.5000, 'clear', false),
+('RTC/KA/BLR/003', 'Siddharth', 'VWXYZ3456T', 'Bengaluru Urban', 'Anekal', 'Sarjapur', 'Dommasandra', 'SRV/BLR/2024/103', 'Commercial', 0.7500, 'clear', false),
+('RTC/KA/BLR/004', 'Manvith', 'XYZPQ5678R', 'Mysuru', 'Mysuru', 'Kasaba', 'Hinkal', 'SRV/MYS/2024/104', 'Non-Agricultural', 2.0000, 'mortgaged', false),
+('RTC/KA/BLR/005', 'Moneet', 'KLMNO9012S', 'Mandya', 'Maddur', 'Koppa', 'Koppa', 'SRV/MND/2024/105', 'Agricultural', 4.1000, 'disputed', false)
+ON CONFLICT (rtc_number) DO NOTHING;
