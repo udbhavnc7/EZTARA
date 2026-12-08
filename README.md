@@ -1,175 +1,80 @@
-# Tock-IT – Decentralized Real Estate Marketplace
+# EZTARA – Decentralized Real Estate Marketplace
 
-Tock-IT is a blockchain-powered real estate platform built on the Algorand blockchain that aims to bring **transparency, security, and trust** to property transactions.
+EZTARA is a blockchain-powered real estate platform built on **Algorand TestNet** that brings **transparency, security, and trust** to property transactions.
 
-The project was developed after identifying a major issue in the current real estate ecosystem: **double selling of properties, fraudulent ownership claims, and lack of transparent ownership records**. For many citizens, purchasing property is one of the largest investments of their lives, yet verifying ownership and transaction history often remains difficult.
-
-Tock-IT addresses these challenges by leveraging blockchain technology to create an immutable and transparent property marketplace.
-
----
-
-## Problem Statement
-
-Traditional real estate systems face several challenges:
-
-* Double selling of the same property
-* Fake ownership claims and document tampering
-* Difficulty in verifying current ownership
-* Lack of transparent ownership history
-* Dependence on intermediaries and lengthy verification processes
-
-Tock-IT aims to solve these issues by maintaining tamper-proof ownership records on the blockchain.
+The project addresses core real estate ecosystem problems: **double selling of properties, fraudulent ownership claims, and opaque ownership transfer history**.
 
 ---
 
 ## Key Features
 
 ### Secure Wallet Integration
-
-* Seamless integration with Pera Wallet.
-* Wallet-based authentication for all blockchain interactions.
+* Pera Wallet integration on Algorand TestNet (`chainId: 416002`).
+* Wallet-based authentication and live TestNet ALGO balance display.
 
 ### Mandatory KYC Verification
+* PAN format & government registry verification + 6-digit Email OTP (with SMTP + console dev fallback).
+* Prevents duplicate PAN linking across wallets.
 
-* PAN and Email OTP verification.
-* Ensures only verified users can participate in transactions.
+### Flat & Land Property Tokenization
+* **Flats / Apartments**: Verified via **RERA ID** (`rera_records`), supports selective flat minting, ARC-3 ASA creation (`total=1, decimals=0`), and IPFS pinning via Pinata.
+* **Land Parcels**: Verified via **RTC Number / Survey Number** (`rtc_records`), ARC-3 ASA creation, and IPFS pinning.
+* **Document Attachment**: Upload property deeds/documents directly to IPFS (`/api/upload-doc`).
+* **Secondary Resale & Listing Management**: Verified owners can relist owned assets, unlist/relist active properties, and update asking prices.
 
-### Property Tokenization
-
-* Real estate assets are tokenized using Algorand Standard Assets (ASA).
-* Each token represents a verified property linked to off-chain metadata.
-
-### Ownership Verification
-
-* Instantly verify the current owner of a property.
-* Access complete ownership transfer history.
-
-### Secure Property Marketplace
-
-* Buy and sell properties through a decentralized platform.
-* Transparent and verifiable transactions.
+### Ownership Verification & Audit History
+* Public lookup by **RERA ID**, **RTC / Survey Number**, or **Algorand ASA ID** (`/ownership-check`).
+* Displays masked PAN, wallet verification, encumbrance status, Algorand Explorer links, and chronological ownership transfer history.
 
 ### Atomic Escrow Transactions
-
-* Trustless property transfers using Algorand atomic transactions.
-* Eliminates risks associated with manual intermediary processes.
-
-### Off-Chain Metadata Storage
-
-* Stores user profiles, KYC status, and property information using Supabase.
+* Stateless **PyTeal LogicSig** smart contract enforcing atomic settlement: ASA to buyer, ALGO to seller, and Phase 3 buyer freeze protection.
+* Supports off-chain UTR submission, seller UTR approval (unfreeze), cancellation prior to lock, and post-expiry clawback on buyer default.
 
 ---
 
-# System Architecture
+## System Architecture
 
 ```text
 ┌─────────────────┐
-│ React Frontend  │
+│ React Frontend  │  (Vite + React 19 + Pera Wallet)
 └────────┬────────┘
-         │
+         │  (/api proxy)
          ▼
 ┌─────────────────┐
-│ Flask Backend   │
+│ Flask Backend   │  (Python REST API + PyTeal)
 └───────┬─────────┘
         │
- ┌──────┴──────┐
- ▼             ▼
-Supabase   Algorand Blockchain
-(Database)      (ASA + Escrow)
+ ┌──────┴──────┬───────────────┐
+ ▼             ▼               ▼
+Supabase   Algorand TestNet   Pinata
+(Postgres)  (ASA + LogicSig)  (IPFS)
 ```
 
 ---
 
-# Tech Stack
+## Setup Instructions
 
-| Layer              | Technologies                 |
-| ------------------ | ---------------------------- |
-| Frontend           | React 19, Vite, React Router |
-| Backend            | Python, Flask                |
-| Database           | Supabase (PostgreSQL)        |
-| Blockchain         | Algorand TestNet             |
-| Smart Contracts    | PyTeal, Logic Signatures     |
-| Wallet Integration | Pera Wallet                  |
+### 1. Database (Supabase)
+Run [`schema.sql`](schema.sql) in the Supabase SQL Editor to create all tables, indexes, ownership-history triggers, and seed `pan`, `rera_records`, and `rtc_records` data.
 
----
-
-# Workflow
-
-### 1. Wallet Connection
-
-Users connect their Algorand wallet through Pera Wallet.
-
-### 2. KYC Verification
-
-Users complete PAN and email verification before accessing marketplace features.
-
-### 3. Property Listing
-
-Verified sellers tokenize their properties as Algorand Standard Assets.
-
-### 4. Marketplace Interaction
-
-Buyers can browse listed properties, verify ownership records, and view transfer history.
-
-### 5. Secure Purchase
-
-Property transactions are executed using atomic escrow mechanisms.
-
-### 6. Ownership Transfer
-
-Ownership records are permanently updated on the blockchain.
-
----
-
-# Project Structure
-
-```text
-Tock-IT/
-│
-├── frontend/          # React application
-├── backend/           # Flask APIs and blockchain services
-├── schema.sql         # Supabase database schema
-├── README.md
-└── .env
-```
-
----
-
-# Setup Instructions
-
-## Backend
+### 2. Backend
 
 ```bash
 cd backend
 pip install -r requirements.txt
+cp .env.example .env
+# Fill SUPABASE_URL, SUPABASE_SERVICE_KEY, PINATA_API_KEY, PINATA_SECRET_API_KEY, CREATOR_MNEMONIC
 python main.py
 ```
 
-Create a `.env` file:
+Backend server runs on `http://localhost:1000`.
 
-```env
-SUPABASE_URL=
-SUPABASE_KEY=
-
-ALGOD_SERVER=
-ALGOD_TOKEN=
-
-CREATOR_ADDRESS=
-CREATOR_PRIVATE_KEY=
-
-SMTP_EMAIL=
-SMTP_PASSWORD=
+Run backend unit tests:
+```bash
+python -m pytest -v backend/tests/test_api.py
 ```
 
-Backend server:
-
-```text
-http://localhost:1000
-```
-
----
-
-## Frontend
+### 3. Frontend
 
 ```bash
 cd frontend
@@ -177,35 +82,21 @@ npm install
 npm run dev
 ```
 
-Frontend server:
+Frontend dev server runs on `http://localhost:5173` (proxies `/api` and `/health` to `http://127.0.0.1:1000`).
 
-```text
-http://localhost:5173
+Lint and production build:
+```bash
+cd frontend
+npm run lint
+npm run build
 ```
 
 ---
 
-# Future Enhancements
+## Future Enhancements
 
-* Integration with Government Land Registry Systems
-* AI-based fraud detection mechanisms
-* Digital property document verification
-* Multi-signature ownership support
-* Mainnet deployment
-* Integration with banking and mortgage services
-
----
-
-# Impact
-
-Tock-IT demonstrates how blockchain technology can be leveraged to solve real-world societal problems by creating a secure and transparent real estate ecosystem.
-
-The platform enables users to:
-
-* Verify property ownership instantly
-* Track complete ownership history
-* Prevent double selling and fraudulent transactions
-* Conduct secure and trustless property transfers
-
----
-
+* Live Government RERA / Bhoomi API integration (replacing seeded registry tables)
+* AI-assisted document OCR & tampering checks before IPFS pinning
+* Multi-signature / co-owner fractional ownership ASAs
+* Algorand MainNet deployment & automated scheduled escrow expiry monitors
+* Banking / UPI webhook verification for UTR settlement

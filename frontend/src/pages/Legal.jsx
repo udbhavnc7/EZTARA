@@ -8,7 +8,7 @@ const CONTENT = {
     sections: [
       {
         heading: '1. Platform Role',
-        body: 'Tock-IT provides non-custodial smart contract infrastructure on Algorand TestNet paired with off-chain RERA/RTC registry verification and PAN-based KYC.'
+        body: 'EZTARA provides non-custodial smart contract infrastructure on Algorand TestNet paired with off-chain RERA/RTC registry verification and PAN-based KYC.'
       },
       {
         heading: '2. Atomic Escrow & Settlement',
@@ -80,7 +80,7 @@ export default function Legal() {
       </Link>
       <div className="card">
         <div className="card-body" style={{ padding: 36 }}>
-          <div className="section-chip"><Icon size={13} /> Tock-IT Documentation</div>
+          <div className="section-chip"><Icon size={13} /> EZTARA Documentation</div>
           <h1 style={{ fontSize: '2rem', marginBottom: 24 }}>{doc.title}</h1>
           <div className="flex flex-col gap-24">
             {doc.sections.map((sec) => (

@@ -5,7 +5,7 @@ import {
   Info, Zap, RefreshCw, ExternalLink
 } from 'lucide-react'
 import algosdk from 'algosdk'
-import { useWallet } from '../context/WalletContext'
+import { useWallet } from '../context/useWallet'
 import {
   apiFetch, decodeBase64ToUint8Array, explorer,
   formatPrice, uint8ArrayToBase64
@@ -249,7 +249,7 @@ export default function SellProperty() {
       <div className="mk-header">
         <div className="container text-center anim-fade">
           <h1>Sell Property</h1>
-          <p>List your flat or land on Tock-IT. Verified via Govt. records and minted on Algorand.</p>
+          <p>List your flat or land on EZTARA. Verified via Govt. records and minted on Algorand.</p>
         </div>
       </div>
 
@@ -560,7 +560,7 @@ export default function SellProperty() {
                 </div>
                 <div className="flex justify-between text-xs">
                   <span className="text-gray">Smart Contract</span>
-                  <span className="font-bold">Tock-IT PyTeal Atomic Escrow</span>
+                  <span className="font-bold">EZTARA PyTeal Atomic Escrow</span>
                 </div>
               </div>
             </div>
@@ -586,7 +586,7 @@ export default function SellProperty() {
             <div className="inline-flex items-center justify-center w-20 h-20 rounded-full bg-success text-white mb-24 shadow-md">
               <CheckCircle size={40} />
             </div>
-            <h2 className="mb-12">Property Listed on Tock-IT!</h2>
+            <h2 className="mb-12">Property Listed on EZTARA!</h2>
             <p className="text-gray mb-16 max-w-md mx-auto">
               Your property token(s) are minted in your wallet and listed on the decentralized marketplace.
             </p>

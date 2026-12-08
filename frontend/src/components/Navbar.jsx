@@ -4,7 +4,7 @@ import {
   Wallet, ChevronDown, Menu, X, BadgeCheck, LogOut,
   LayoutList, ShoppingBag, ShieldCheck, Zap
 } from 'lucide-react'
-import { useWallet } from '../context/WalletContext'
+import { useWallet } from '../context/useWallet'
 import './Navbar.css'
 
 const NAV = [
@@ -44,8 +44,8 @@ export default function Navbar() {
     <nav className="navbar" id="main-navbar">
       <div className="container navbar-inner">
         <Link to="/" className="nav-logo" onClick={() => setMobileOpen(false)}>
-          <img src="/logo.svg" alt="Tock-IT" width={30} height={30} style={{ borderRadius: 8 }} />
-          <span className="nav-logo-text">TOCK-IT</span>
+          <img src="/logo.svg" alt="EZTARA" width={30} height={30} style={{ borderRadius: 8 }} />
+          <span className="nav-logo-text">EZTARA</span>
         </Link>
 
         <ul className="nav-links">

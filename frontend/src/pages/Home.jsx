@@ -39,7 +39,7 @@ export default function Home() {
         <div className="container hero-inner">
           <div className="hero-content anim-fade-1">
             <div className="hero-badge">
-              <span className="live-dot" /> Tock-IT is Live on Algorand TestNet
+              <span className="live-dot" /> EZTARA is Live on Algorand TestNet
             </div>
             <h1 className="hero-title">
               Buy and Sell <span>Verified</span> Properties on Blockchain
@@ -106,7 +106,7 @@ export default function Home() {
       <section className="section bg-light">
         <div className="container">
           <div className="text-center anim-fade">
-            <h2 className="section-title">How Tock-IT Works</h2>
+            <h2 className="section-title">How EZTARA Works</h2>
             <p className="section-sub">A unified platform to verify, list, and trade real estate securely without middlemen.</p>
           </div>
 
@@ -169,7 +169,7 @@ export default function Home() {
       <section className="section bg-light border-y">
         <div className="container container-sm text-center anim-fade">
           <div className="section-chip"><ShieldCheck size={14} /> Built on Trust</div>
-          <h2 className="section-title">Why Trust Tock-IT?</h2>
+          <h2 className="section-title">Why Trust EZTARA?</h2>
           <p className="section-sub" style={{ marginBottom: 40 }}>
             Real estate transactions are historically slow and prone to double-selling. We solve this on Algorand.
           </p>

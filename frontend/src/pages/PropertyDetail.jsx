@@ -4,7 +4,7 @@ import {
   MapPin, CheckCircle, ShieldCheck, FileText, Maximize, Zap,
   AlertCircle, History, ExternalLink, User, Building2, Landmark, Lock
 } from 'lucide-react'
-import { useWallet } from '../context/WalletContext'
+import { useWallet } from '../context/useWallet'
 import {
   apiFetch, explorer, formatPrice, getStatusBadge,
   mapListingToProperty, STATUS_LABEL

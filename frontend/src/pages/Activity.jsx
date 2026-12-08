@@ -4,7 +4,7 @@ import {
   LayoutList, ShoppingBag, Lock, ShieldCheck, Zap,
   ArrowRight, ExternalLink, CheckCircle, Building2, Edit3, AlertCircle
 } from 'lucide-react'
-import { useWallet } from '../context/WalletContext'
+import { useWallet } from '../context/useWallet'
 import {
   apiFetch, explorer, formatPrice, getStatusBadge,
   mapListingToProperty, STATUS_LABEL
@@ -211,17 +211,20 @@ export default function Activity() {
         <div className="act-layout">
           <div className="act-sidebar card p-16 shadow-lg anim-fade">
             <div className="flex flex-col gap-4">
-              {TABS.map(({ id, label, icon: Icon, count }) => (
-                <button
-                  key={id}
-                  className={`act-nav-item ${tab === id ? 'active' : ''}`}
-                  onClick={() => setSearchParams({ tab: id })}
-                >
-                  <Icon size={16} />
-                  <span className="flex-1 text-left font-weight-500">{label}</span>
-                  {count !== null && <span className="act-badge">{count}</span>}
-                </button>
-              ))}
+              {TABS.map((item) => {
+                const TabIcon = item.icon
+                return (
+                  <button
+                    key={item.id}
+                    className={`act-nav-item ${tab === item.id ? 'active' : ''}`}
+                    onClick={() => setSearchParams({ tab: item.id })}
+                  >
+                    <TabIcon size={16} />
+                    <span className="flex-1 text-left font-weight-500">{item.label}</span>
+                    {item.count !== null && <span className="act-badge">{item.count}</span>}
+                  </button>
+                )
+              })}
             </div>
 
             <div className="divider my-16" />
@@ -599,7 +602,7 @@ export default function Activity() {
                   </div>
                   <h2 className="mb-12">KYC Verification Pending</h2>
                   <p className="text-gray mb-24 max-w-md mx-auto">
-                    Complete PAN and email OTP verification to trade on Tock-IT.
+                    Complete PAN and email OTP verification to trade on EZTARA.
                   </p>
                   <Link to="/kyc" className="btn btn-primary btn-lg">Complete KYC Now</Link>
                 </div>

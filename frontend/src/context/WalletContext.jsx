@@ -1,8 +1,7 @@
-import { createContext, useContext, useState, useCallback, useEffect, useRef } from 'react'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import { PeraWalletConnect } from '@perawallet/connect'
 import { apiFetch } from '../utils/api'
-
-const WalletContext = createContext(null)
+import { WalletContext } from './useWallet'
 
 const peraWallet = new PeraWalletConnect({
   chainId: 416002, // Algorand TestNet (use 416001 for MainNet)
@@ -181,10 +180,4 @@ export function WalletProvider({ children }) {
       {children}
     </WalletContext.Provider>
   )
-}
-
-export const useWallet = () => {
-  const ctx = useContext(WalletContext)
-  if (!ctx) throw new Error('useWallet must be inside WalletProvider')
-  return ctx
 }

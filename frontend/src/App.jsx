@@ -1,6 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
 import { Wallet, ShieldCheck } from 'lucide-react'
-import { WalletProvider, useWallet } from './context/WalletContext'
+import { WalletProvider } from './context/WalletContext'
+import { useWallet } from './context/useWallet'
 import Navbar from './components/Navbar'
 import Footer from './components/Footer'
 

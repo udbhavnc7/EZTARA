@@ -203,7 +203,7 @@ def pin_metadata_to_ipfs(record: dict[str, Any], doc_url: str = "") -> str:
     """Pin a RERA flat project record as ARC-3 JSON to IPFS via Pinata."""
     metadata_payload = {
         "standard": "arc3",
-        "name": f"TOCKIT-{record['reraid']}",
+        "name": f"EZTARA-{record['reraid']}",
         "description": (
             f"Tokenised real-estate asset registered under RERA ID {record['reraid']}"
         ),
@@ -234,7 +234,7 @@ def pin_land_metadata_to_ipfs(record: dict[str, Any], doc_url: str = "") -> str:
     """Pin an RTC land record as ARC-3 JSON to IPFS via Pinata."""
     metadata_payload = {
         "standard": "arc3",
-        "name": f"TOCKIT-LAND-{record['rtc_number']}",
+        "name": f"EZTARA-LAND-{record['rtc_number']}",
         "description": (
             f"Tokenised {record.get('land_type', 'Land')} parcel under RTC {record['rtc_number']} "
             f"(Survey {record.get('survey_number', '')})"
@@ -284,7 +284,7 @@ def _create_property_asa(asset_name: str, ipfs_url: str, metadata_hash: bytes) -
         total=1,
         decimals=0,
         default_frozen=False,
-        unit_name="TOCKIT",
+        unit_name="EZTARA",
         asset_name=asset_name[:32],
         url=ipfs_url,
         metadata_hash=metadata_hash,
@@ -359,7 +359,7 @@ def initiate_tokenise(
     for idx, flatno in enumerate(flats_to_mint, start=1):
         suffix = f"-F{flatno}"
         arc3_tag = "@arc3"
-        prefix = "TOCKIT-"
+        prefix = "EZTARA-"
         max_rera_len = max(1, 32 - len(prefix) - len(suffix) - len(arc3_tag))
         short_rera = rera_id[-max_rera_len:] if len(rera_id) > max_rera_len else rera_id
         final_asset_name = f"{prefix}{short_rera}{suffix}{arc3_tag}"
@@ -538,7 +538,7 @@ def initiate_tokenise_land(
 
     rtc_num = record["rtc_number"]
     arc3_tag = "@arc3"
-    prefix = "TOCKIT-L-"
+    prefix = "EZTARA-L-"
     max_len = max(1, 32 - len(prefix) - len(arc3_tag))
     short_rtc = rtc_num[-max_len:] if len(rtc_num) > max_len else rtc_num
     asset_name = f"{prefix}{short_rtc}{arc3_tag}"

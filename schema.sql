@@ -1,4 +1,4 @@
--- Supabase Database Schema for Tock-it Real Estate Tokenisation Platform
+-- Supabase Database Schema for EZTARA Real Estate Tokenisation Platform
 
 -- Drop existing tables to reset schema
 DROP TABLE IF EXISTS property_ownership_history CASCADE;

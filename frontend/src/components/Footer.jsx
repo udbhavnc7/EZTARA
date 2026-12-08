@@ -9,8 +9,8 @@ export default function Footer() {
         <div className="footer-grid">
           <div className="footer-brand">
             <Link to="/" className="footer-logo">
-              <img src="/logo.svg" alt="Tock-IT" width={28} height={28} style={{ borderRadius: 7 }} />
-              <span>Tock-IT</span>
+              <img src="/logo.svg" alt="EZTARA" width={28} height={28} style={{ borderRadius: 7 }} />
+              <span>EZTARA</span>
             </Link>
             <p>India&apos;s decentralized real estate marketplace. Own, verify, and trade properties on the Algorand blockchain.</p>
             <div className="footer-chips">
@@ -51,7 +51,7 @@ export default function Footer() {
         </div>
 
         <div className="footer-bottom">
-          <p>© 2026 Tock-IT Technologies. Built on Algorand.</p>
+          <p>© 2026 EZTARA Technologies. Built on Algorand.</p>
           <div className="footer-social">
             <a href="https://testnet.explorer.perawallet.app/" target="_blank" rel="noreferrer" aria-label="Algorand TestNet Explorer" title="Algorand TestNet Explorer"><ExternalLink size={15} /></a>
             <a href="https://developer.algorand.org/" target="_blank" rel="noreferrer" aria-label="Algorand Developer Docs" title="Algorand Developer Docs"><Globe size={15} /></a>

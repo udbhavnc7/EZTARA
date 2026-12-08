@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { Shield, CheckCircle, XCircle, FileText, Zap, Key, Wallet } from 'lucide-react'
-import { useWallet } from '../context/WalletContext'
+import { useWallet } from '../context/useWallet'
 import { apiFetch } from '../utils/api'
 import './KYC.css'
 
@@ -129,7 +129,7 @@ export default function KYC() {
       <div className="container-sm">
         <div className="kyc-header mb-40 text-center">
           <h1>Identity Verification</h1>
-          <p className="text-gray">Complete KYC verification to unlock all Tock-IT marketplace features</p>
+          <p className="text-gray">Complete KYC verification to unlock all EZTARA marketplace features</p>
         </div>
 
         <div className="kyc-panel card animate-fade mx-auto" style={{ maxWidth: 500 }}>

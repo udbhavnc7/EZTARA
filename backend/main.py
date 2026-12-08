@@ -1,5 +1,5 @@
 """
-main.py  –  Flask REST API for Tock-IT Real Estate Tokenisation Platform
+main.py  –  Flask REST API for EZTARA Real Estate Tokenisation Platform
 """
 
 import os
@@ -1237,17 +1237,17 @@ def send_otp_email(to_email: str, otp_code: str) -> bool:
     smtp_port = os.getenv("SMTP_PORT", "587").strip()
     smtp_user = (os.getenv("SMTP_USER") or os.getenv("SMTP_EMAIL") or "").strip()
     smtp_password = os.getenv("SMTP_PASSWORD", "").strip()
-    sender_email = (os.getenv("SMTP_SENDER") or smtp_user or "noreply@tockit.app").strip()
+    sender_email = (os.getenv("SMTP_SENDER") or smtp_user or "noreply@eztara.app").strip()
 
-    subject = f"Tock-IT KYC OTP Verification Code: {otp_code}"
+    subject = f"EZTARA KYC OTP Verification Code: {otp_code}"
     body = f"""Hello,
 
-Your 6-digit OTP verification code for Tock-IT Real Estate KYC is: {otp_code}
+Your 6-digit OTP verification code for EZTARA Real Estate KYC is: {otp_code}
 
 This code will expire in {OTP_EXPIRY_MINUTES} minutes. Do not share this OTP with anyone.
 
 Best regards,
-Tock-IT Team"""
+EZTARA Team"""
 
     print(f"\n{'=' * 50}")
     print(f"[OTP SYSTEM] Attempting to send OTP: {otp_code}")

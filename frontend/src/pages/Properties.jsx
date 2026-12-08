@@ -10,30 +10,29 @@ import './Marketplace.css'
 export default function Marketplace() {
   const [searchParams, setSearchParams] = useSearchParams()
 
-  const [searchQuery, setSearchQuery] = useState(searchParams.get('q') || '')
-  const [typeFilter, setTypeFilter] = useState(searchParams.get('type') || 'all')
-  const [statusFilter, setStatusFilter] = useState(searchParams.get('status') || 'all')
+  const searchQuery = searchParams.get('q') || ''
+  const typeFilter = searchParams.get('type') || 'all'
+  const statusFilter = searchParams.get('status') || 'all'
   const [sortOrder, setSortOrder] = useState('newest')
 
   const [properties, setProperties] = useState([])
   const [loading, setLoading] = useState(true)
 
   useEffect(() => {
-    setSearchQuery(searchParams.get('q') || '')
-    setTypeFilter(searchParams.get('type') || 'all')
-    setStatusFilter(searchParams.get('status') || 'all')
-  }, [searchParams])
-
-  useEffect(() => {
-    setLoading(true)
+    let active = true
     apiFetch('/api/listings')
       .then(({ ok, data }) => {
-        if (ok && data.success && Array.isArray(data.data)) {
+        if (active && ok && data.success && Array.isArray(data.data)) {
           setProperties(data.data.map(mapListingToProperty))
         }
       })
       .catch(console.error)
-      .finally(() => setLoading(false))
+      .finally(() => {
+        if (active) setLoading(false)
+      })
+    return () => {
+      active = false
+    }
   }, [])
 
   const updateFilterParam = (key, val) => {
@@ -81,10 +80,7 @@ export default function Marketplace() {
                   type="text"
                   placeholder="Search by location, RERA ID, RTC/Survey No, or ASA ID..."
                   value={searchQuery}
-                  onChange={(e) => {
-                    setSearchQuery(e.target.value)
-                    updateFilterParam('q', e.target.value)
-                  }}
+                  onChange={(e) => updateFilterParam('q', e.target.value)}
                 />
               </div>
               <button
@@ -106,19 +102,19 @@ export default function Marketplace() {
             <div className="tabs">
               <button
                 className={`tab-btn ${typeFilter === 'all' ? 'active' : ''}`}
-                onClick={() => { setTypeFilter('all'); updateFilterParam('type', 'all') }}
+                onClick={() => updateFilterParam('type', 'all')}
               >
                 All
               </button>
               <button
                 className={`tab-btn ${typeFilter === 'flat' ? 'active' : ''}`}
-                onClick={() => { setTypeFilter('flat'); updateFilterParam('type', 'flat') }}
+                onClick={() => updateFilterParam('type', 'flat')}
               >
                 <Building2 size={13} style={{ display: 'inline', marginRight: 4, verticalAlign: -2 }} /> Flats
               </button>
               <button
                 className={`tab-btn ${typeFilter === 'land' ? 'active' : ''}`}
-                onClick={() => { setTypeFilter('land'); updateFilterParam('type', 'land') }}
+                onClick={() => updateFilterParam('type', 'land')}
               >
                 <Landmark size={13} style={{ display: 'inline', marginRight: 4, verticalAlign: -2 }} /> Land
               </button>
@@ -130,19 +126,19 @@ export default function Marketplace() {
             <div className="tabs">
               <button
                 className={`tab-btn ${statusFilter === 'all' ? 'active' : ''}`}
-                onClick={() => { setStatusFilter('all'); updateFilterParam('status', 'all') }}
+                onClick={() => updateFilterParam('status', 'all')}
               >
                 All
               </button>
               <button
                 className={`tab-btn ${statusFilter === 'listed' ? 'active' : ''}`}
-                onClick={() => { setStatusFilter('listed'); updateFilterParam('status', 'listed') }}
+                onClick={() => updateFilterParam('status', 'listed')}
               >
                 Listed (Sale)
               </button>
               <button
                 className={`tab-btn ${statusFilter === 'escrow' ? 'active' : ''}`}
-                onClick={() => { setStatusFilter('escrow'); updateFilterParam('status', 'escrow') }}
+                onClick={() => updateFilterParam('status', 'escrow')}
               >
                 In Escrow
               </button>
@@ -182,12 +178,7 @@ export default function Marketplace() {
             <p>Try adjusting your search filters or browse all properties.</p>
             <button
               className="btn btn-outline"
-              onClick={() => {
-                setSearchQuery('')
-                setTypeFilter('all')
-                setStatusFilter('all')
-                setSearchParams({}, { replace: true })
-              }}
+              onClick={() => setSearchParams({}, { replace: true })}
               style={{ marginTop: 16 }}
             >
               Clear Filters

@@ -5,7 +5,7 @@ import {
   ArrowLeft, ExternalLink, RefreshCw, XCircle
 } from 'lucide-react'
 import algosdk from 'algosdk'
-import { useWallet } from '../context/WalletContext'
+import { useWallet } from '../context/useWallet'
 import {
   apiFetch, decodeBase64ToUint8Array, explorer,
   formatPrice, uint8ArrayToBase64
@@ -293,14 +293,16 @@ export default function Escrow() {
                 </div>
 
                 <div className="et-stages">
-                  {ESCROW_STAGES.map(({ id: sid, label, icon: Icon, desc }, i) => {
+                  {ESCROW_STAGES.map((stage, i) => {
+                    const { id: sid, label, desc } = stage
+                    const StageIcon = stage.icon
                     const done = !isCancelled && isStageDone(sid)
                     const active = !done && isStageActive(sid)
                     return (
                       <div key={sid} className={`et-stage ${done ? 'done' : ''} ${active ? 'active' : ''}`}>
                         <div className="et-stage-left">
                           <div className="et-dot">
-                            {done ? <CheckCircle size={16} /> : <Icon size={16} />}
+                            {done ? <CheckCircle size={16} /> : <StageIcon size={16} />}
                           </div>
                           {i < ESCROW_STAGES.length - 1 && (
                             <div className={`et-vline ${done ? 'done' : ''}`} />
@@ -549,7 +551,7 @@ export default function Escrow() {
 
             <div className="escrow-security animate-fade">
               <Shield size={14} />
-              <p>Funds and tokens are held in a non-custodial Algorand PyTeal LogicSig contract. Neither party nor Tock-IT can redirect funds outside the atomic swap rules.</p>
+              <p>Funds and tokens are held in a non-custodial Algorand PyTeal LogicSig contract. Neither party nor EZTARA can redirect funds outside the atomic swap rules.</p>
             </div>
           </div>
         </div>
